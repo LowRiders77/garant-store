@@ -1,23 +1,25 @@
 ﻿# Garant Store v0.8 DEV - Deployment and Recovery
 # Windows PowerShell 5.1 compatible. ASCII-only source.
-
 Set-StrictMode -Version Latest
 $script:GSStoreServiceBaseline=$null
+$script:GSApprovedStoreServices=@()
 $script:GSDeploymentRoot=$PSScriptRoot
+. (Join-Path $PSScriptRoot 'GarantStore.Token.ps1')
 
 function Invoke-GSElevatedServiceHelper {
     # Core runs with the user's normal rights. Service changes are delegated to a
     # short elevated helper that also restores the original startup types when
     # this Core process exits for any reason, including the Stop button.
-    param([int]$ReadyTimeoutSeconds = 180)
+    param([Parameter(Mandatory=$true)][string[]]$Names,[int]$ReadyTimeoutSeconds = 180)
 
     $helper = Join-Path $script:GSDeploymentRoot 'GarantStore.ServiceHelper.ps1'
     if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
         throw (New-GSClassifiedException -Code 'InternalError' -Message 'Service helper is missing from the installation.')
     }
-    $ready = Join-Path ([IO.Path]::GetTempPath()) ('gs-service-helper-' + [guid]::NewGuid().ToString('N') + '.json')
-    $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $helper + '" -CorePid ' + $PID + ' -ReadyFile "' + $ready + '"'
     $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $key=[guid]::NewGuid().ToString('N')
+    $ready = Join-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'GarantStoreEngine') ('store-reply-'+$key+'.json')
+    $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $helper + '" -CorePid ' + $PID + ' -ReplyKey ' + $key + ' -ServiceList ' + ($Names -join ',')
     Write-GSLog -Message 'Requesting administrator rights for the temporary Store service change.' -Level 'INFO'
     try {
         $process = Start-Process -FilePath $powershell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru -ErrorAction Stop
@@ -32,15 +34,12 @@ function Invoke-GSElevatedServiceHelper {
         Start-Sleep -Milliseconds 200
     }
     if (-not (Test-Path -LiteralPath $ready -PathType Leaf)) {
-        throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message 'The elevated service helper did not report a result.')
+        throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message 'The elevated service helper did not report a result.')
     }
-    try {
-        $outcome = [IO.File]::ReadAllText($ready,[Text.Encoding]::UTF8) | ConvertFrom-Json
-    } finally {
-        Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
-    }
+    $outcome = [IO.File]::ReadAllText($ready,[Text.Encoding]::UTF8) | ConvertFrom-Json
+    Write-GSLog -Message ('Service helper token: elevated='+$outcome.Elevated+'; integrity='+$outcome.Integrity+'; transaction='+$key) -Level 'INFO'
     if (-not [bool]$outcome.Ok) {
-        throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message ('Service helper failed: ' + [string]$outcome.Error))
+        throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message ('Service helper failed: ' + [string]$outcome.Error))
     }
     foreach ($entry in @($outcome.PreviouslyRestored)) {
         if ($entry) { Write-GSLog -Message ('Restored service left changed by an interrupted earlier run: ' + [string]$entry) -Level 'INFO' }
@@ -111,85 +110,58 @@ function Get-GSStorePolicySnapshot {
 }
 
 function Ensure-GSStoreServicePrerequisites {
-    param([bool]$AllowServiceChanges = $false)
-    Write-GSProgress -Stage 'Services' -Indeterminate $true -Detail 'MicrosoftStoreServices'
-
-    $before = @(Get-GSStoreServiceSnapshot)
-    $policies = Get-GSStorePolicySnapshot
-    $map = @{}
-    foreach ($record in $before) { $map[[string]$record.Name] = $record }
-
-    $required = @('wuauserv','BITS','InstallService','ClipSVC','AppXSvc')
-    $needsChange = @($required | Where-Object {
-        -not $map.ContainsKey($_) -or $map[$_].State -eq 'Unavailable' -or
-        $map[$_].StartMode -eq 'Disabled' -or
-        $map[$_].State -ne 'Running'
-    })
-    if ($needsChange.Count -gt 0 -and (
-        [int]$policies.RemoveWindowsStore -eq 1 -or
-        [int]$policies.DisableWindowsUpdateAccess -eq 1 -or
-        [int]$policies.DoNotConnectToWindowsUpdateInternetLocations -eq 1 -or
-        [int]$policies.SetDisableUXWUAccess -eq 1
-    )) {
-        throw (New-GSClassifiedException -Code 'StorePolicyBlocked' -Message ('Store prerequisites require service changes, but Windows Update policy restricts access. Garant Store left system services unchanged. Policy: DisableWindowsUpdateAccess=' + [string]$policies.DisableWindowsUpdateAccess + '; DoNotConnectToWindowsUpdateInternetLocations=' + [string]$policies.DoNotConnectToWindowsUpdateInternetLocations + '; SetDisableUXWUAccess=' + [string]$policies.SetDisableUXWUAccess))
+    param([bool]$AllowServiceChanges=$false,[switch]$DeploymentReportedDisabled,[datetime]$Since=(Get-Date))
+    $before=@(Get-GSStoreServiceSnapshot)
+    $policies=Get-GSStorePolicySnapshot
+    Write-GSLog -Message ('Store services before='+($before|ConvertTo-Json -Compress)+'; serviceConsent='+$AllowServiceChanges) -Level 'INFO'
+    if([int]$policies.RemoveWindowsStore -eq 1){
+        throw (New-GSClassifiedException -Code 'StorePolicyBlocked' -Message 'RemoveWindowsStore=1')
     }
-    if ($needsChange.Count -gt 0 -and -not $AllowServiceChanges) {
-        throw (New-GSClassifiedException -Code 'StoreServiceConsentRequired' -Message ('Microsoft Store requires a one-time, temporary service change: ' + ($needsChange -join ', ') + '. No service has been changed.'))
+    # Store and SCM handle trigger-start services. Reach the real deployment
+    # before asking to change machine configuration on a disabled-service error.
+    if(-not $DeploymentReportedDisabled){return}
+    if([int]$policies.DisableWindowsUpdateAccess -eq 1 -or [int]$policies.DoNotConnectToWindowsUpdateInternetLocations -eq 1 -or [int]$policies.SetDisableUXWUAccess -eq 1){
+        throw (New-GSClassifiedException -Code 'StorePolicyBlocked' -Message ('Service repair restricted by policy: '+($policies|ConvertTo-Json -Compress)))
     }
-    $changed = @()
-    $errorsFound = @()
-    $needsRefresh = $false
-
-    if ($needsChange.Count -gt 0) {
-        # The elevated helper records the baseline in an administrators-only file
-        # and restores it after this process exits.
-        $helperOutcome = Invoke-GSElevatedServiceHelper
-        $changed = @($helperOutcome.Changed | Where-Object { $_ })
-        $errorsFound = @($helperOutcome.Errors | Where-Object { $_ })
-        $needsRefresh = $true
+    $disabled=@($before|Where-Object{$_.StartMode -eq 'Disabled'}|ForEach-Object{$_.Name})
+    if($AllowServiceChanges){
+        $disabled=@($disabled|Where-Object{$_ -in $script:GSApprovedStoreServices})
+        if(-not $disabled.Count){return}
     }
-
-    $after = if ($needsRefresh) { @(Get-GSStoreServiceSnapshot) } else { $before }
-    $afterMap = @{}
-    foreach ($record in $after) { $afterMap[[string]$record.Name] = $record }
-
-    $fatal = @()
-    foreach ($name in @('wuauserv','BITS','InstallService')) {
-        if (-not $afterMap.ContainsKey($name) -or
-            $afterMap[$name].State -eq 'Unavailable' -or
-            $afterMap[$name].StartMode -eq 'Disabled' -or
-            $afterMap[$name].State -ne 'Running') {
-            $fatal += $name
+    if($disabled.Count -gt 1){
+        # A Win32 1058 HRESULT has no service identity. Use the SCM event's
+        # service display name and numeric error from the same attempt.
+        $events=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';Id=7000;StartTime=$Since} -MaxEvents 24 -ErrorAction SilentlyContinue)
+        $implicated=@(foreach($row in $before){
+            if($row.Name -notin $disabled){continue}
+            foreach($event in $events){
+                if($event.Properties.Count -ge 2 -and $event.Properties[0].Value -in @($row.Name,$row.DisplayName) -and [string]$event.Properties[1].Value -match '^(%%)?1058$'){$row.Name;break}
+            }
+        })
+        if($implicated.Count -ne 1){
+            throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message ('ERROR_SERVICE_DISABLED (1058). '+($disabled -join ', ')+'. SCM could not identify a single dependency.'))
         }
+        $disabled=$implicated
     }
-
-    foreach ($name in @('ClipSVC','AppXSvc')) {
-        if (-not $afterMap.ContainsKey($name) -or
-            $afterMap[$name].State -eq 'Unavailable' -or
-            $afterMap[$name].StartMode -eq 'Disabled') {
-            $fatal += $name
-        }
+    if(-not $disabled.Count){
+        throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message 'Deployment returned ERROR_SERVICE_DISABLED. No disabled Store service identified in snapshot.')
     }
-
-    foreach ($entry in $errorsFound) {
-        Write-GSLog -Message ('Store service preflight: ' + $entry) -Level 'WARN'
+    if(-not $AllowServiceChanges){
+        throw (New-GSClassifiedException -Code 'StoreServiceConsentRequired' -Message ($disabled -join ', '))
     }
-
-    if ($fatal.Count -gt 0) {
-        throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message ('Required Microsoft Store services are unavailable: ' + ($fatal -join ', ')))
+    if($script:GSApprovedStoreServices -notcontains $disabled[0]){
+        throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message ('Service selection changed: '+$disabled[0]))
     }
-
-    $doConfig = Get-GSDeliveryOptimizationConfig
-    Write-GSLog -Message ('Store service preflight passed. Changes=' + ($changed -join '; ') + '; DO available=' + $doConfig.Available + '; mode=' + $doConfig.DownloadMode) -Level 'INFO'
-
-    return [pscustomobject]@{
-        Before = $before
-        After = $after
-        Changed = $changed
-        Policies = Get-GSStorePolicySnapshot
-        DeliveryOptimization = $doConfig
+    $outcome=Invoke-GSElevatedServiceHelper -Names $disabled
+    $after=@(Get-GSStoreServiceSnapshot)
+    Write-GSLog -Message ('Store services after='+($after|ConvertTo-Json -Compress)+'; changes='+($outcome.Changed -join ', ')+'; errors='+($outcome.Errors -join ', ')) -Level 'INFO'
+    $unavailable=@($disabled|Where-Object{$name=$_; -not @($after|Where-Object{$_.Name -eq $name -and $_.StartMode -in @('Manual','Auto')}).Count})
+    if($unavailable.Count){
+        throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message (($unavailable -join ', ')+'. '+($outcome.Errors -join ', ')))
     }
+    return [pscustomobject]@{Before=$before;After=$after;Changed=$outcome.Changed}
 }
+
 
 function Restore-GSStoreServiceStartupTypes {
     if ($null -eq $script:GSStoreServiceBaseline) { return }

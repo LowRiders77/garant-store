@@ -41,7 +41,7 @@ function Write-GSUiFailure {
  } catch { }
 }
 
-$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.1';SourceCommit='unavailable';BuildId='unavailable'}
+$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.2';SourceCommit='unavailable';BuildId='unavailable'}
 $buildInfoPath=Join-Path $root 'BuildInfo.json'
 if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -LiteralPath $buildInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{Write-GSUiFailure -Component 'BuildInfo.Load' -Exception $_.Exception}}
 [xml]$xaml=@'
@@ -83,7 +83,7 @@ if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -Lit
     <Button x:Name="Repair" Tag="M17,8 A7,7 0 1 0 17,13 M17,3 V8 H12" Content="Восстановить WinGet" Style="{StaticResource NavButton}"/>
     <Button x:Name="AboutButton" Tag="M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 M10,9 V14 M10,6 V6.5" Content="О нас" Style="{StaticResource NavButton}" Margin="0,16,0,0"/>
    </StackPanel></ScrollViewer>
-   <Border Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Bottom" Background="#1B211D" BorderBrush="#303832" BorderThickness="1" CornerRadius="12" Padding="14"><StackPanel><TextBlock Text="Windows 10 и 11" FontWeight="Medium" FontSize="12"/><TextBlock Text="Microsoft Store · WinGet" FontSize="11" Foreground="#89938B" Margin="0,6,0,0"/></StackPanel></Border>
+   <Border Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Bottom" Background="#1B211D" BorderBrush="#303832" BorderThickness="1" CornerRadius="12" Padding="14"><StackPanel><TextBlock Text="Windows 10 и 11" FontWeight="Medium" FontSize="12"/><TextBlock Text="Microsoft Store · WinGet" FontSize="11" Foreground="#89938B" Margin="0,6,0,0"/><TextBlock x:Name="SidebarBuild" AutomationProperties.AutomationId="SidebarBuild" FontSize="11" Foreground="#ADB7AF" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel></Border>
   </Grid>
  </Border>
  <Grid Grid.Column="1" Margin="36,28,36,24">
@@ -140,6 +140,8 @@ Write-GSStartupStage 'loading-main-xaml'
 $win=[Windows.Markup.XamlReader]::Load($reader)
 Write-GSStartupStage 'main-window-created'
 $reader.Close()
+$shortBuildCommit=([string]$script:buildInfo.SourceCommit -replace '^([a-fA-F0-9]{7})[a-fA-F0-9]+$','$1')
+$win.FindName('SidebarBuild').Text=("Garant Store v{0}`nBuild {1} · {2}" -f $script:buildInfo.AppVersion,$script:buildInfo.BuildId,$shortBuildCommit)
 $script:op=$null
 $script:uiDispatcher=[Windows.Threading.Dispatcher]::CurrentDispatcher
 $script:uiDispatcher.add_UnhandledException({param($sender,$e)
@@ -259,11 +261,16 @@ function Page([string]$tab){
   else{$nav.Button.Background='Transparent';$nav.Button.BorderBrush='Transparent';$nav.Button.Foreground='#DCE4DD'}
  }
 }
+$script:catalogStates=@{}
 function Category([string]$key){
+ $script:activeCategory=$key
  $Catalog.Items.Clear()
  foreach($name in $script:groups[$key]){
   $known=$script:catalogPackages[$name]
-  if($known){[void]$Catalog.Items.Add((App $name $known.Id $known.Source 'Catalog' ''))}
+  if($known){
+   $verified=$script:catalogStates[($known.Source+'|'+$known.Id)]
+   if($verified){[void]$Catalog.Items.Add($verified)}else{[void]$Catalog.Items.Add((App $name $known.Id $known.Source 'Catalog' ''))}
+  }
   else{[void]$Catalog.Items.Add((App $name '' '' '' ''))}
  }
  foreach($button in $Categories.Children){if($button.Tag -eq $key){$button.Background='#2A382D';$button.BorderBrush='#526C56';$button.Foreground='#C1E7C9'}else{$button.Background='#1B211D';$button.BorderBrush='#303832';$button.Foreground='#DCE4DD'}}
@@ -842,12 +849,13 @@ function Complete-GSBundleOperation($Operation,$Result){
  Show-GSBundleOutcome $data
  $consentIds=@(@(Get-GSUiObjectValue $data 'NeedsServiceConsent' @())|Where-Object{$_})
  if($consentIds.Count -and -not [bool]$Operation.Request.AllowServiceChanges){
+  $serviceNames=@(Get-GSUiObjectValue $data 'ServiceNames' @())
+  $prompt='Для установки выбранных приложений Microsoft Store требуется временно изменить тип запуска: '+($serviceNames -join ', ')+'. Разрешить изменение с правами администратора на время установки?'
   $retryItems=@(Get-GSBundleRequestItems -OnlyIds $consentIds)
-  $prompt='Для установки приложений из Microsoft Store ('+$retryItems.Count+') нужен временный запуск системных служб.'+"`n`n"+'Windows запросит права администратора. Исходные настройки служб будут восстановлены автоматически. Разрешить и повторить установку только этих приложений?'
   $retry={
    try{
     $choice=[Windows.MessageBox]::Show($win,$prompt,'Требуются службы Microsoft Store',[Windows.MessageBoxButton]::YesNo,[Windows.MessageBoxImage]::Warning)
-    if($choice -eq [Windows.MessageBoxResult]::Yes){Run-Core @{Action='bundle';Items=$retryItems;AgreementConsent=$true;AllowServiceChanges=$true}}
+    if($choice -eq [Windows.MessageBoxResult]::Yes){Run-Core @{Action='bundle';Items=$retryItems;AgreementConsent=$true;AllowServiceChanges=$true;ApprovedStoreServices=$serviceNames}}
    }catch{Write-GSUiFailure -Component 'Bundle.ServiceConsentRetry' -Exception $_.Exception}
   }.GetNewClosure()
   [void]$win.Dispatcher.BeginInvoke([Action]$retry,[Windows.Threading.DispatcherPriority]::Background)
@@ -878,6 +886,7 @@ $tick.Add_Tick({
  $o=$script:op
  $agreementRetry=$false
  $serviceConsentRetry=$false
+ $resultErrorCode=''
  $retryAfterTick=$null
  $prepareRetry=$false
  $prepareFollowUp=$null
@@ -908,11 +917,27 @@ $tick.Add_Tick({
    $resultStatus=[string](Get-GSUiObjectValue $v 'Status' '')
    $resultMessage=[string](Get-GSUiObjectValue $v 'Message' 'Операция завершилась без подробного сообщения.')
    if($o.Action -eq 'search' -and -not $o.AgreementConsent -and $resultErrorCode -eq 'SourceAgreementsRequired'){$agreementRetry=$true;$Status.Text='Требуется согласие';$Detail.Text='WinGet запросил согласие с условиями источника перед продолжением поиска.'}
-   if($o.Action -eq 'install' -and $resultErrorCode -eq 'StoreServiceConsentRequired'){$serviceConsentRetry=$true}
+   if($o.Action -eq 'install' -and $resultErrorCode -eq 'StoreServiceConsentRequired' -and -not $o.Request.AllowServiceChanges){$serviceConsentRetry=$true}
    if($o.Action -in @('install','bundle') -and ($resultStatus -eq 'NeedsPreparation' -or $resultErrorCode -eq 'NeedsPreparation')){$prepareRetry=$true}
    $resultRows=Get-GSUiObjectValue $v 'Results' $null
    if($o.Action -eq 'search' -and $null -ne $resultRows){Load-Results $resultRows}
    $resultSuccess=[bool](Get-GSUiObjectValue $v 'Success' $false)
+   if($resultSuccess -and $o.Action -eq 'install' -and $resultStatus -in @('AlreadyCurrent','InstalledVerified','UpdateVerified','StoreUpdateUnknown')){
+    $req=$o.Request
+    $state=if($resultStatus -eq 'StoreUpdateUnknown' -or ($req.Source -eq 'msstore' -and $resultStatus -eq 'InstalledVerified')){'StoreUpdateUnknown'}else{'Installed'}
+    $version=[string](Get-GSUiObjectValue $v 'NewVersion' '')
+    $row=App $req.Name $req.Id $req.Source $state $version $version
+    $script:catalogStates[($req.Source+'|'+$req.Id)]=$row
+    Category $script:activeCategory
+    for($i=0;$i -lt $Results.Items.Count;$i++){
+     if($Results.Items[$i].Id -eq $req.Id -and $Results.Items[$i].Source -eq $req.Source){
+      $selected=($Results.SelectedIndex -eq $i)
+      $Results.Items[$i]=$row
+      if($selected){$Results.SelectedIndex=$i}
+      break
+     }
+    }
+   }
    $Status.Text=if($resultSuccess){switch($resultStatus){'AlreadyCurrent'{'Актуально'}'StoreUpdateUnknown'{'Проверка не завершена'}'UpdateVerified'{'Обновлено'}'InstalledVerified'{'Установлено'}'RepairVerified'{'Поиск проверен'}'RepairPartial'{'Частично проверено'}'PreparationCompleted'{'Система подготовлена'}'DiagnosticsCreated'{'Диагностика собрана'}'PreparationReady'{'Система готова'}default{'Готово'}}}elseif($resultStatus -eq 'NeedsPreparation'){'Нужна подготовка системы'}elseif($resultStatus -eq 'PreparationIncomplete'){'Подготовка не завершена'}else{'Ошибка'}
    $Detail.Text=switch($resultStatus){
     'AlreadyCurrent'{'Приложение уже установлено и обновление не требуется.'}
@@ -1001,11 +1026,20 @@ $tick.Add_Tick({
   $reportAction={[void][Windows.MessageBox]::Show($win,$report,'Подготовка системы',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Warning)}.GetNewClosure()
   [void]$win.Dispatcher.BeginInvoke([Action]$reportAction,[Windows.Threading.DispatcherPriority]::Background)
  }
+ if($o.Action -eq 'install' -and $o.Source -eq 'msstore' -and $resultErrorCode -in @('StoreServiceDisabled','StoreServiceRepairFailed') -and [string]$o.Request.Id -match '^[A-Za-z0-9]{12}$'){
+  $storeUri='ms-windows-store://pdp/?ProductId='+$o.Request.Id
+  $fallback={
+   $open=[Windows.MessageBox]::Show($win,$resultMessage+"`n`nОткрыть официальную карточку приложения в Microsoft Store?",'Microsoft Store',[Windows.MessageBoxButton]::YesNo)
+   if($open -eq [Windows.MessageBoxResult]::Yes){Start-Process $storeUri}
+  }.GetNewClosure()
+  [void]$win.Dispatcher.BeginInvoke([Action]$fallback,[Windows.Threading.DispatcherPriority]::Background)
+ }
  if($serviceConsentRetry){
   $retryRequest=@{}+$o.Request
+  $retryRequest.ApprovedStoreServices=@([string](Get-GSUiObjectValue $v 'TechnicalMessage' ''))
   $serviceMessage=[string](Get-GSUiObjectValue $v 'Message' 'Системные службы должны быть запущены для Microsoft Store.')
   $prompt='Для установки этого приложения необходим временный запуск системных служб.'+"`n`n"+
-   $serviceMessage+"`n`n"+
+   $serviceMessage+' '+($retryRequest.ApprovedStoreServices -join ', ')+"`n`n"+
    'Garant Store не изменял службы. Разрешить изменить только перечисленные службы и повторить установку? Windows запросит права администратора. Исходные настройки служб будут восстановлены автоматически после завершения или остановки операции. Политики Windows не обходятся; при установленном запрете операция будет остановлена.'
   $retryAction={
    try{
@@ -1023,7 +1057,7 @@ function Open-GSCatalogPackage($Item){
  # Known identity: show it as the selected result right away. Status stays
  # unknown here; the install action checks the exact installed state first.
  $Results.Items.Clear()
- [void]$Results.Items.Add((App ([string]$Item.Name) ([string]$Item.Id) ([string]$Item.Source) '' ''))
+ [void]$Results.Items.Add($Item)
  $ResultCount.Text='Из подборки · '+[string]$Item.Id
  Page 'results'
  $Results.SelectedIndex=0
@@ -1130,7 +1164,28 @@ if($env:GS_WPF_SMOKE -eq '1'){
  })
  $win.Add_ContentRendered({$smoke.Start()})
 }
-$win.Add_SourceInitialized({Write-GSStartupStage 'native-window-initialized'})
+$win.Add_SourceInitialized({
+ Write-GSStartupStage 'native-window-initialized'
+ if([Windows.SystemParameters]::HighContrast){return}
+ try{
+  if(-not ('GarantCaptionTheme' -as [type])){
+   Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class GarantCaptionTheme {
+ [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int size);
+ public static void Apply(IntPtr hwnd,int color){
+  int enabled=1;
+  if(DwmSetWindowAttribute(hwnd,20,ref enabled,4)!=0) DwmSetWindowAttribute(hwnd,19,ref enabled,4);
+  DwmSetWindowAttribute(hwnd,35,ref color,4);
+ }
+}
+'@
+  }
+  $color=$win.Background.Color
+  [GarantCaptionTheme]::Apply(([Windows.Interop.WindowInteropHelper]::new($win)).Handle,([int]$color.R+256*[int]$color.G+65536*[int]$color.B))
+ }catch{Write-GSUiFailure -Component 'Caption.Theme' -Exception $_.Exception}
+})
 $win.Add_ContentRendered({Write-GSStartupStage 'main-window-rendered'})
 Write-GSStartupStage 'entering-show-dialog'
 [void]$win.ShowDialog()

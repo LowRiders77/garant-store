@@ -378,6 +378,7 @@ function Invoke-GSWinget {
 
     $result = Invoke-GSNativeProcess -FileName $exe -Arguments $Arguments -TimeoutSeconds $TimeoutSeconds -TelemetryKind $telemetryKind
 
+    Write-GSLog -Message ('winget exit='+$result.ExitCode) -Level 'INFO'
     if (-not $SuppressOutput) {
         Write-GSWingetOutput -Text $result.StdOut -Level 'WINGET'
         Write-GSWingetOutput -Text $result.StdErr -Level 'WINGET-ERR'

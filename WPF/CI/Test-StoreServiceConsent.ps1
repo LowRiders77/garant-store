@@ -32,7 +32,7 @@ $script:serviceRows=@(
  [pscustomobject]@{Name='DoSvc';State='Stopped';StartMode='Manual'}
 )
 $script:storePolicies.DisableWindowsUpdateAccess=1
-Assert-StoreError 'StorePolicyBlocked' {Ensure-GSStoreServicePrerequisites -AllowServiceChanges:$true}
+Assert-StoreError 'StorePolicyBlocked' {Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled -AllowServiceChanges:$true}
 if($script:mutationCount -ne 0){throw 'Windows Update policy was bypassed by mutating services.'}
 $policyResult=ConvertFrom-GSException (New-GSClassifiedException -Code 'StorePolicyBlocked' -Message 'DisableWindowsUpdateAccess=1')
 $expectedPolicyText=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0L/QvtC70LjRgtC40LrQvtC5IFdpbmRvd3M='))
@@ -46,7 +46,52 @@ $serviceMutation=$repairSource.IndexOf("Set-Service -Name `$name")
 if($policyCheck -lt 0 -or $serviceMutation -lt 0 -or $policyCheck -gt $serviceMutation -or $repairSource -notmatch 'DisableWindowsUpdateAccess=1'){throw 'The explicit Windows Update repair action does not stop before service changes when the admin policy blocks access.'}
 
 $script:storePolicies.DisableWindowsUpdateAccess=$null
-Assert-StoreError 'StoreServiceConsentRequired' {Ensure-GSStoreServicePrerequisites}
+# Native installation gets the first attempt even on a disabled WU configuration.
+Ensure-GSStoreServicePrerequisites
+Assert-StoreError 'StoreServiceConsentRequired' {Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled}
+$script:serviceRows[0].StartMode='Manual'
+Ensure-GSStoreServicePrerequisites
+Assert-StoreError 'StoreServiceDisabled' {Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled}
 if($script:mutationCount -ne 0){throw 'Services changed before explicit user consent.'}
 
 Write-Host 'Store service policy and explicit-consent gate passed.'
+
+# Exercise the product pipeline through its OS boundaries. Only WinGet, SCM
+# and installed-package queries are fixtures here.
+. (Join-Path $project 'GarantStore.Store.ps1')
+function Confirm-GSWingetPackage {}
+function Clear-GSInventoryCache {}
+function Ensure-GSAgreementCapabilities {}
+function Get-GSProcessIntegrity { 'fixture' }
+function Get-GSExactPackageState {
+ param($Id,$Source,$AcceptAgreements,[switch]$PresenceOnly)
+ if($Id -ne '9NKSQGP7F2NH' -or $Source -ne 'msstore'){throw 'Package identity changed'}
+ $status=if($PresenceOnly){'Installed'}else{'NotInstalled'}
+ [pscustomobject]@{Status=$status;InstalledVersion='';AvailableVersion='';StateOrigin='fixture'}
+}
+function Invoke-GSWingetPackageAction {
+ $script:actions++
+ if($script:return1058){throw (New-GSClassifiedException -Code StoreServiceDisabled -Message '1058')}
+ [pscustomobject]@{ElapsedSeconds=1;Telemetry=$null}
+}
+function Invoke-GSElevatedServiceHelper {
+ param([string[]]$Names)
+ if(($Names -join ',') -ne 'wuauserv'){throw 'Unexpected service change'}
+ $script:repairs++
+ $script:serviceRows[0].StartMode='Manual'
+ [pscustomobject]@{Changed=$Names;Errors=@()}
+}
+$script:actions=0;$script:repairs=0;$script:return1058=$false
+$arguments=@{Name='WhatsApp';Id='9NKSQGP7F2NH';AgreementConsent=$true}
+foreach($mode in @('Auto','Manual','Disabled')){
+ $script:serviceRows[0].StartMode=$mode
+ $outcome=Invoke-GSStorePackagePipeline @arguments
+ if($outcome.Outcome -ne 'InstalledVerified' -or $script:repairs){throw 'Successful native installation triggered service changes'}
+}
+$script:return1058=$true
+Assert-StoreError 'StoreServiceConsentRequired' {Invoke-GSStorePackagePipeline @arguments}
+if($script:actions -ne 4 -or $script:repairs){throw 'Consent was not requested after the native 1058'}
+$script:GSApprovedStoreServices=@('wuauserv');$script:return1058=$false
+$outcome=Invoke-GSStorePackagePipeline @arguments -AllowServiceChanges $true
+if($outcome.Outcome -ne 'InstalledVerified' -or $script:repairs -ne 1 -or $script:actions -ne 5){throw 'Consented retry did not confirm the selected application'}
+Write-Host 'Store service pipeline fixtures passed: native install, disabled service, consent, targeted repair and registration.'

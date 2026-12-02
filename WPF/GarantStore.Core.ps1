@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = '0.11.0.1'
+$version = '0.11.0.2'
 
 $buildInfo = [ordered]@{ Schema=1; AppVersion=$version; ProductVersion='unknown'; SourceCommit='unavailable'; BuildId='unavailable'; BuildAttempt=''; BuiltUtc=''; Components=@{} }
 $buildInfoPath = Join-Path $base 'BuildInfo.json'
@@ -59,6 +59,7 @@ if (-not (Test-Path -LiteralPath $RequestFile -PathType Leaf)) {
 
 $requestText = [IO.File]::ReadAllText($RequestFile,[Text.Encoding]::UTF8)
 $request = $requestText | ConvertFrom-Json
+if($request.PSObject.Properties['ApprovedStoreServices']){$script:GSApprovedStoreServices=@($request.ApprovedStoreServices)}
 
 if (-not $request.Action) {
     throw 'Request does not contain Action.'

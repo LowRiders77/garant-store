@@ -170,6 +170,11 @@ function Get-GSReadableDetailRows([string]$Key,$Entries){
    }
    'graphics'{
     $r['Модель']=$p['Name'];$r['Производитель']=$p['AdapterCompatibility'];$r['Видеопамять']=$(if($p.ContainsKey('VideoMemoryBytes')){Format-GSVideoMemory ([pscustomobject]@{Bytes=$p['VideoMemoryBytes'];AtLeast=[bool]$p['VideoMemoryAtLeast']})}else{$null});$r['Версия драйвера']=$p['DriverVersion'];$r['Дата драйвера']=ConvertTo-GSReportDate $p['DriverDate']
+    if(Test-GSIntegratedGpu ([string]$p['Name'])){
+     $r['Выделенная видеопамять']=$r['Видеопамять']
+     $r.Remove('Видеопамять')
+     $r['Общая память']='Дополнительно используется общая оперативная память'
+    }
     $r['Режим экрана']=$(if($p['CurrentHorizontalResolution']){[string]$p['CurrentHorizontalResolution']+'×'+[string]$p['CurrentVerticalResolution']+$(if($p['CurrentRefreshRate']){' @ '+[string]$p['CurrentRefreshRate']+' Гц'}else{''})}else{$null})
    }
    'monitors'{$r['Модель']=$p['Name'];$r['Производитель']=$p['Manufacturer']}
@@ -198,9 +203,10 @@ function Get-GSReadableServiceRows($Services){
   if($s -is [string]){continue}
   $id=[string]$s.name;$state=[string]$s.status
   $label=if($names.ContainsKey($id)){$names[$id]}else{$id}
-  # These services start on demand: "stopped" is their normal idle state, not a fault.
-  $text=switch($state){'Running'{'работает'};'Stopped'{'не запущена (запускается по требованию)'};'NotFound'{'отсутствует'};'StartPending'{'запускается'};'StopPending'{'останавливается'};default{$state}}
-  if($label){$row[$label]=$text}
+  $text=switch($state){'Running'{'работает'};'Stopped'{'остановлена'};'NotFound'{'отсутствует'};'StartPending'{'запускается'};'StopPending'{'останавливается'};default{$state}}
+  $mode=if($s.PSObject.Properties['startType']){[string]$s.startType}else{''}
+  $startup=switch($mode){'Disabled'{'отключена'};'Manual'{'вручную'};'Automatic'{'автоматически'};default{'не определён'}}
+  if($label){$row[$label]='Состояние: '+$text+' · Тип запуска: '+$startup}
  }
  if(-not $row.Count){return @()}
  return @([pscustomobject]$row)
