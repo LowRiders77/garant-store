@@ -310,6 +310,17 @@ function ConvertFrom-GSEdid([byte[]]$Edid){
  return [pscustomobject]@{Vendor=$vendor;ProductCode=$product;Name=$name;PanelText=$text;Width=$width;Height=$height;Refresh=$refresh;DiagonalInches=$diagonal}
 }
 
+function Get-GSPanelIdentity($Panel){
+ $maker=Get-GSPanelVendor ([string]$Panel.Vendor)
+ $model=@($Panel.PanelText,$Panel.Name)|Where-Object{$_ -and $_ -notmatch '^(lcd|led|edp|panel)$'}|Select-Object -First 1
+ if($model){
+  if($maker -and $model -notmatch ('^'+[regex]::Escape($maker)+'(?:\s|$)')){return ($maker+' '+$model)}
+  return $model
+ }
+ if($Panel.ProductCode){return ($maker+' (код '+$Panel.Vendor+$Panel.ProductCode+')').Trim()}
+ return $maker
+}
+
 function Format-GSDisplay([object[]]$Panels){
  $list=@($Panels|Where-Object{$null -ne $_})
  if(-not $list.Count){return 'Не определено'}
@@ -319,10 +330,7 @@ function Format-GSDisplay([object[]]$Panels){
   if([double]$panel.DiagonalInches -gt 5){$parts+=(([double]$panel.DiagonalInches).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture)+'"')}
   if([int]$panel.Width -gt 0){$parts+=([string]$panel.Width+'×'+[string]$panel.Height)}
   if([int]$panel.Refresh -gt 0){$parts+=([string]$panel.Refresh+' Гц')}
-  $maker=Get-GSPanelVendor ([string]$panel.Vendor)
-  $model=@($panel.PanelText,$panel.Name)|Where-Object{$_ -and $_ -notmatch '^(?i)(lcd|led|edp|panel)$'}|Select-Object -First 1
-  $identity=(@($maker,$model)|Where-Object{$_}) -join ' '
-  if(-not $model -and $panel.ProductCode){$identity=$identity+' (код '+$panel.Vendor+$panel.ProductCode+')'}
+  $identity=Get-GSPanelIdentity $panel
   $prefix=if([bool]$panel.Internal){''}else{'Монитор: '}
   $spec=($parts -join ' ')
   $prefix+((@($spec,$identity)|Where-Object{$_}) -join ', ')
@@ -350,7 +358,7 @@ function Test-GSPlaceholderSerial([string]$Serial){
  if(-not $s){return $false}                       # empty: unknown, not evidence of a fake
  $compact=($s -replace '[\s\-_.:]','')
  if($compact -match '(?i)^(unknown|n/?a|na|none|null|default|serial(number)?|sn|0x0+|to ?be ?filled.*|not ?specified|empty)$'){return $true}
- if($compact.Length -lt 3){return $true}
+ if($compact.Length -lt 3){return $false}
  if($compact -match '^(.)\1+$'){return $true}      # 0000, 1111, FFFF
  if($compact -match '^0+\d{1,2}$'){return $true}   # 00001, 0001
  foreach($seq in @('0123456789','123456789','12345678','1234567','987654321','98765432','abcdef')){
@@ -361,20 +369,21 @@ function Test-GSPlaceholderSerial([string]$Serial){
 
 function Get-GSBatteryAssessment($Battery){
  # Status: Absent | Invalid | Unconfirmed | Confirmed. Reasons are client-facing.
- $result=[ordered]@{Status='Absent';Reasons=@();HealthPercent=-1;Full=0.0;Design=0.0;Voltage=0.0;Cycles=0;DisplayEqual=$false;Unit='';FullShown='';DesignShown=''}
+ $result=[ordered]@{Status='Absent';Reasons=@();HealthPercent=-1;Full=0.0;Design=0.0;Voltage=0.0;Cycles=$null;Unit='';FullShown='';DesignShown=''}
  if($null -eq $Battery -or -not [bool]$Battery.Present){return [pscustomobject]$result}
- $design=[double]$Battery.DesignCapacity;$full=[double]$Battery.FullChargeCapacity
- $voltage=0.0;if($Battery.PSObject.Properties['DesignVoltage']){$voltage=[double]$Battery.DesignVoltage}
- $result.Full=$full;$result.Design=$design;$result.Voltage=$voltage;$result.Cycles=[int]$Battery.CycleCount
+ $design=0.0;$full=0.0
+ if($Battery.PSObject.Properties['DesignCapacity']){[void][double]::TryParse([string]$Battery.DesignCapacity,[ref]$design)}
+ if($Battery.PSObject.Properties['FullChargeCapacity']){[void][double]::TryParse([string]$Battery.FullChargeCapacity,[ref]$full)}
+ if([double]::IsNaN($design) -or [double]::IsInfinity($design)){$design=0}
+ if([double]::IsNaN($full) -or [double]::IsInfinity($full)){$full=0}
+ $result.Full=$full;$result.Design=$design
+ $cycles=0
+ if($Battery.PSObject.Properties['CycleCount'] -and [int]::TryParse([string]$Battery.CycleCount,[ref]$cycles) -and $cycles -ge 0){$result.Cycles=$cycles}
  $inv=[Globalization.CultureInfo]::InvariantCulture
  if($design -gt 0 -and $full -gt 0){
-  if($voltage -ge 3000 -and $voltage -le 30000){
-   $result.Unit='mAh';$result.FullShown=([Math]::Round($full*1000/$voltage)).ToString('#,0',$inv).Replace(',',' ');$result.DesignShown=([Math]::Round($design*1000/$voltage)).ToString('#,0',$inv).Replace(',',' ')
-  }else{
-   $result.Unit='Вт·ч';$result.FullShown=($full/1000).ToString('0.#',$inv);$result.DesignShown=($design/1000).ToString('0.#',$inv)
-  }
-  # Equal after mWh->mAh conversion and rounding is NOT the same as equal raw values.
-  $result.DisplayEqual=($result.FullShown -eq $result.DesignShown)
+  $result.Unit='мВт·ч'
+  $result.FullShown=$full.ToString('#,0',$inv).Replace(',',' ')
+  $result.DesignShown=$design.ToString('#,0',$inv).Replace(',',' ')
  }
  $serialSuspect=($Battery.PSObject.Properties['SerialSuspect'] -and [bool]$Battery.SerialSuspect)
  if($design -le 0 -or $full -le 0){
@@ -383,7 +392,6 @@ function Get-GSBatteryAssessment($Battery){
   $result.Status='Invalid';$result.Reasons=@('значения ёмкости неправдоподобны')
  }else{
   $reasons=@()
-  if($full -eq $design){$reasons+='полная ёмкость точно равна паспортной'}
   if($full -gt $design*1.05){$reasons+='полная ёмкость больше паспортной'}
   if($serialSuspect){$reasons+='серийный номер аккумулятора — заглушка'}
   if($reasons.Count){$result.Status='Unconfirmed';$result.Reasons=$reasons}
@@ -416,7 +424,6 @@ function Format-GSBatteryOne($Battery,[switch]$Legacy){
    }else{
     $parts+=($a.FullShown+' из '+$a.DesignShown+' '+$a.Unit)
     $parts+=('состояние '+[string]$a.HealthPercent+'% ('+(Get-GSBatteryVerdict $a.HealthPercent)+')')
-    if($a.DisplayEqual){$parts+='значения округлены при пересчёте в '+$a.Unit}
    }
   }
   'Unconfirmed'{
@@ -429,7 +436,7 @@ function Format-GSBatteryOne($Battery,[switch]$Legacy){
    $parts+=('причина: '+($a.Reasons -join '; '))
   }
  }
- if($a.Cycles -gt 0){$parts+=$(if($Legacy){'циклов: '}else{'циклов заряда: '})+[string]$a.Cycles}
+ if($null -ne $a.Cycles){$parts+='Циклов по данным контроллера: '+[string]$a.Cycles}
  if($Legacy -and $Battery.PSObject.Properties['ChargePercent'] -and [int]$Battery.ChargePercent -ge 0){$parts+=('заряд '+[string]$Battery.ChargePercent+'%')}
  return ($parts -join $(if($Legacy){', '}else{' · '}))
 }
@@ -491,6 +498,7 @@ function New-GSSystemSummary($Raw){
   Power=Invoke-GSSummaryPart {Format-GSPower $batteries}
   BatteryHealth=$(try{Get-GSBatteryHealth $batteries}catch{-1})
   BatteryTrust=$(try{Get-GSBatteryTrust $batteries}catch{'Invalid'})
+  BatteryReadings=@(foreach($b in (Get-GSBatteryList $batteries)){$assessment=Get-GSBatteryAssessment $b;[pscustomobject]@{DesignMWh=$assessment.Design;FullMWh=$assessment.Full;ControllerCycles=$assessment.Cycles}})
  }
 }
 
@@ -600,7 +608,7 @@ function Get-GSSummaryRaw {
   if(-not $reportNodes.Count){$staticNodes=@(Get-GSCimSafe BatteryStaticData 'root/wmi');$fullNodes=@(Get-GSCimSafe BatteryFullChargedCapacity 'root/wmi')}
   $count=[Math]::Max($wmiBatteries.Count,[Math]::Max($reportNodes.Count,$staticNodes.Count))
   for($i=0;$i -lt $count;$i++){
-   $b=[pscustomobject]@{Present=$true;DesignCapacity=0.0;FullChargeCapacity=0.0;CycleCount=0;ChargePercent=-1;DesignVoltage=0.0;SerialSuspect=$false;Source=''}
+   $b=[pscustomobject]@{Present=$true;DesignCapacity=0.0;FullChargeCapacity=0.0;CycleCount=$null;ChargePercent=-1;DesignVoltage=0.0;SerialSuspect=$false;Source=''}
    if($i -lt $wmiBatteries.Count){try{$b.ChargePercent=[int]$wmiBatteries[$i].EstimatedChargeRemaining;$b.DesignVoltage=[double]$wmiBatteries[$i].DesignVoltage}catch{}}
    elseif($wmiBatteries.Count){try{$b.DesignVoltage=[double]$wmiBatteries[0].DesignVoltage}catch{}}
    $serial=''

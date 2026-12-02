@@ -36,8 +36,8 @@ foreach($file in $componentFiles){
 }
 $buildInfo=[ordered]@{
  Schema=1
- AppVersion='0.11.0.1'
- ProductVersion='0.11.0 Preview'
+ AppVersion='0.11.0.2'
+ ProductVersion='0.11.0.2 Preview'
  SourceCommit=if($env:GITHUB_SHA){$env:GITHUB_SHA}else{'unavailable'}
  BuildId=if($env:GITHUB_RUN_ID){$env:GITHUB_RUN_ID}else{'local'}
  BuildAttempt=if($env:GITHUB_RUN_ATTEMPT){$env:GITHUB_RUN_ATTEMPT}else{'1'}
@@ -88,6 +88,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $project 'GarantStore.Launcher.vbs'))
 & (Join-Path $PSScriptRoot 'Test-MicrosoftStoreState.ps1')
 & (Join-Path $PSScriptRoot 'Test-StoreServiceConsent.ps1')
 & (Join-Path $PSScriptRoot 'Test-ServiceHelper.ps1')
+& (Join-Path $PSScriptRoot 'Test-WhatsAppClient.ps1') -EvidencePath (Join-Path $evidence 'whatsapp-client.json') -DisposableClient:($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
 & (Join-Path $PSScriptRoot 'Test-UiLogTail.ps1')
 & (Join-Path $PSScriptRoot 'Test-Bundles.ps1')
 & (Join-Path $PSScriptRoot 'Test-ComponentRouting.ps1')
@@ -101,6 +102,8 @@ if(-not (Test-Path -LiteralPath (Join-Path $project 'GarantStore.Launcher.vbs'))
 & (Join-Path $PSScriptRoot 'Test-BatteryTrust.ps1')
 & (Join-Path $PSScriptRoot 'Test-MachineIdentity.ps1')
 & (Join-Path $PSScriptRoot 'Test-DriverSafety.ps1')
+& (Join-Path $PSScriptRoot 'Test-AquariusDriverRegression.ps1')
+& (Join-Path $PSScriptRoot 'Test-AsusFx505DriverRegression.ps1')
 & (Join-Path $PSScriptRoot 'Test-SoundCheck.ps1')
 & (Join-Path $PSScriptRoot 'Test-ReportReadable.ps1')
 & (Join-Path $PSScriptRoot 'Test-WingetSearch.ps1')

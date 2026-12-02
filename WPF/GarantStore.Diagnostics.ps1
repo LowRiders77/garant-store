@@ -149,6 +149,8 @@ function New-GSDiagnosticsArchive {
             Copy-Item -LiteralPath $file.FullName -Destination $appLogs -Force -ErrorAction SilentlyContinue
         }
 
+        $restoreAudit=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'GarantStoreEngine\store-service-last-restore.json'
+        if(Test-Path -LiteralPath $restoreAudit -PathType Leaf){Copy-Item -LiteralPath $restoreAudit -Destination $stage}
         $nativeDir = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
         if (Test-Path -LiteralPath $nativeDir) {
             foreach ($file in @(Get-ChildItem -LiteralPath $nativeDir -File -ErrorAction SilentlyContinue |

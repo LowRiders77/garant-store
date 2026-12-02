@@ -151,7 +151,7 @@ function Invoke-GSBundleInstall {
         } catch {
             $classification = ConvertFrom-GSException -Exception $_.Exception
             Write-GSLog -Message ('Bundle item failed: ' + $item.Id + ' - ' + $classification.Code + ': ' + $classification.TechnicalMessage) -Level 'ERROR'
-            [void]$outcomes.Add([pscustomobject]@{ Name = $item.Name; Id = $item.Id; Source = $item.Source; Outcome = 'Failed'; ErrorCode = [string]$classification.Code; Message = [string]$classification.UserMessage; NewVersion = '' })
+            [void]$outcomes.Add([pscustomobject]@{ Name = $item.Name; Id = $item.Id; Source = $item.Source; Outcome = 'Failed'; ErrorCode = [string]$classification.Code; Message = [string]$classification.UserMessage; ServiceName = [string]$classification.TechnicalMessage; NewVersion = '' })
         } finally {
             # Store service changes made for this item are restored before the next one.
             try { Restore-GSStoreServiceStartupTypes } catch {}
@@ -166,5 +166,6 @@ function Invoke-GSBundleInstall {
         AlreadyPresent = @($all | Where-Object { $_.Outcome -in @('AlreadyCurrent','StoreUpdateUnknown') }).Count
         Failed = $failed.Count
         NeedsServiceConsent = @($failed | Where-Object { $_.ErrorCode -eq 'StoreServiceConsentRequired' } | ForEach-Object { $_.Id })
+        ServiceNames = @($failed | Where-Object { $_.ErrorCode -eq 'StoreServiceConsentRequired' } | ForEach-Object { $_.ServiceName } | Select-Object -Unique)
     }
 }
