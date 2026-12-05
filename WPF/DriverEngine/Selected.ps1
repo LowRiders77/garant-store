@@ -22,7 +22,7 @@ function Invoke-SelectedChild([string]$scriptName,[string]$parameter,[string]$va
  $downloaded=[int](Get-GSSelectedChildProperty $childStatus 'downloaded' 0)
  $needReboot=[bool](Get-GSSelectedChildProperty $childStatus 'needReboot' $false)
  $message=[string](Get-GSSelectedChildProperty $childStatus 'message' '')
- $completed=[math]::Max([int](Get-GSSelectedChildProperty $childStatus 'finished' 0),$downloaded)
+ $completed=if($Mode -eq 'download'){$downloaded}else{[int](Get-GSSelectedChildProperty $childStatus 'finished' 0)}
  $script:SelectedTask.finished += $completed
  $script:SelectedTask.downloaded += $downloaded
  $script:SelectedTask.errors += $errors
@@ -54,11 +54,13 @@ try{
   Invoke-SelectedChild 'Worker.ps1' 'Action' 'auto' @($devices.ToArray()) 'Драйверы устройств'
   # DRP is tried first. Only if it leaves selected devices unresolved do we
   # use matching Windows Update offers as a best-effort fallback.
-  if(-not $updates.Count -and -not (Test-Path -LiteralPath (Join-Path $script:StateDir 'cancel.flag'))){
+  if(-not (Test-Path -LiteralPath (Join-Path $script:StateDir 'cancel.flag'))){
    $afterDrp=@(Get-RemainingSelectedProblemDevices (Load-JsonFile $script:DeviceFile @()) $devices.ToArray())
    if($afterDrp.Count){
+    $fallbackIds=@($afterDrp|ForEach-Object{[string]$_.instanceId})
+    $fallbackIds+=@($updates|ForEach-Object{'skip-update:'+$_})
     Write-SelectedLog ('DRP оставил проблемных устройств: '+$afterDrp.Count+'; запускаю свежий поиск применимых драйверов Windows Update как резервный источник.')
-    Invoke-SelectedChild 'Updates.ps1' 'Mode' 'fallback' @($afterDrp|ForEach-Object{[string]$_.instanceId}) 'Резервный поиск Windows Update'
+    Invoke-SelectedChild 'Updates.ps1' 'Mode' 'fallback' $fallbackIds 'Резервный поиск Windows Update'
    }
   }
  }
@@ -84,9 +86,13 @@ try{
   }
   if($devices.Count){
    $remainingSelected=@(Get-RemainingSelectedProblemDevices (Load-JsonFile $script:DeviceFile @()) $devices.ToArray())
+   if(!$updates.Count -and !$libraries.Count -and !$refresh.ExitCode -and ![int](Get-GSSelectedChildProperty $refreshStatus 'errors' 0)){
+    $script:SelectedTask.remaining=$remainingSelected.Count
+    $script:SelectedTask.finished=$devices.Count-$remainingSelected.Count
+   }
    $remainingOutcome=Get-GSRemainingDriverOutcome $remainingSelected.Count $script:SelectedTask.needReboot
    if($remainingOutcome -eq 'PendingReboot'){Write-SelectedLog ('После установки остаются устройства для повторной проверки: '+$remainingSelected.Count+'. Операция не считается ошибкой до обязательной перезагрузки и нового сканирования.')}
-   elseif($remainingOutcome -eq 'Failed'){$script:SelectedTask.errors++;$script:SelectedTask.lastError=('После DRP и доступного резерва осталось устройств без подтверждённой установки: '+$remainingSelected.Count);Write-SelectedLog $script:SelectedTask.lastError}
+   elseif($remainingOutcome -eq 'Failed'){$script:SelectedTask.errors++;$script:SelectedTask.lastError=('После DRP и доступного резерва осталось устройств без подтверждённой установки: '+$remainingSelected.Count+'. '+(@($remainingSelected|ForEach-Object{[string]$_.name+' (PnP '+[string]$_.code+')'}) -join ', '));Write-SelectedLog $script:SelectedTask.lastError}
   }
  }elseif($Mode -eq 'download'){
   Save-JsonFile $script:DeviceFile $originalInventory

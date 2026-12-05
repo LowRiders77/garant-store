@@ -105,14 +105,14 @@ function Get-GSDriverSourceUri($Device){
   if(@($ids|Where-Object{$_ -match '^PCI\\VEN_8086&DEV_'}).Count){return 'https://www.intel.com/content/www/us/en/support/detect.html'}
  }
  $id=$ids|Where-Object{$_ -match '^(PCI\\VEN_[0-9A-F]{4}&DEV_|USB\\VID_|ACPI\\)'}|Select-Object -First 1
- if(-not $id){return 'https://driverpack.io/en/hwids/'}
- return 'https://driverpack.io/en/hwids/'+[uri]::EscapeDataString($id)
+ if(-not $id){return 'https://www.catalog.update.microsoft.com/'}
+ return 'https://www.catalog.update.microsoft.com/Search.aspx?q='+[uri]::EscapeDataString($id)
 }
 
 function Open-GSDriverSource {
  $selected=@(Get-GSSelectedDriverRows $script:driverDevices.ItemsSource)
  $targets=@($selected|Where-Object{[string](Get-GSDriverProperty $_ 'kind' '') -in @('Missing','Issue','GPU')})
- if($targets.Count -ne 1){[void][Windows.MessageBox]::Show('Отметьте ровно одно устройство, чтобы открыть для него подходящий источник драйвера. Для видеокарты откроется сайт её производителя, для остальных устройств — поиск DriverPack по Hardware ID.','Источник драйвера',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Information);return}
+ if($targets.Count -ne 1){[void][Windows.MessageBox]::Show('Отметьте ровно одно устройство, чтобы открыть для него подходящий источник драйвера. Для видеокарты откроется сайт её производителя, для остальных устройств — поиск в каталоге Microsoft по Hardware ID.','Источник драйвера',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Information);return}
  $url=Get-GSDriverSourceUri $targets[0]
  try{Start-Process -FilePath $url;Write-GSDriverUiLog 'SOURCE OPEN' ([string](Get-GSDriverProperty $targets[0] 'hwid' '')+' | '+$url);$script:driverHint.Text='Источник открыт в браузере. После скачивания ZIP используйте «Установить из папки».'}catch{$script:driverHint.Text='Не удалось открыть источник: '+$_.Exception.Message}
 }
@@ -257,7 +257,7 @@ function Apply-GSDriverSnapshot($Snapshot){
   $script:driverDeviceCount.Text=('Нужно установить: '+$problemRows.Count+'  •  обновления Windows Update: '+$updateRows.Count+'  •  установленные драйверы: '+$inventoryCount+'  •  компоненты: '+$libraryRows.Count)
   $script:driverViewAll.IsEnabled=($inventoryCount -gt 0)
   $script:driverViewComponents.IsEnabled=($libraryRows.Count -gt 0)
-  if(($problemRows.Count+$updateRows.Count) -eq 0 -and -not $busy){$script:driverHint.Text='Все обнаруженные устройства работают исправно. Подтверждённых обновлений нет.'}
+  if(($problemRows.Count+$updateRows.Count) -eq 0 -and -not $busy){$script:driverHint.Text='Windows не сообщает об ошибках PnP. Подтверждённых обновлений нет.'}
   elseif($devices.Count -eq 0 -and -not $busy){$script:driverHint.Text='Драйверы актуальны; обновлений и недостающих библиотек не найдено.'}
   elseif(-not $busy -and $eligibleCount -eq 0){$script:driverHint.Text='Нет доступных обновлений для выбора. Установленные драйверы показаны для справки; неизвестная актуальность не означает, что их нужно заменять.'}
   elseif(-not $busy){$script:driverHint.Text='Выберите подходящие элементы в нужной категории. Установленные драйверы без подтверждённого обновления остаются только для справки.'}

@@ -88,7 +88,7 @@ function Test-Archive([string]$path) {
 function Test-GSCachedPackage([string]$Path,[string]$ManifestPath,[string]$Url,[string]$Kind,$Package){
   if(!(Test-GSCacheManifest -Path $Path -ManifestPath $ManifestPath -Url $Url)){return $false}
   try{
-    if($Kind -eq 'Zip'){return (Test-Archive $Path)}
+    if($Kind -eq 'Zip'){return ((Test-Archive $Path) -and (Test-GSPackageDigest $Path $Package))}
     if($Kind -in @('NvidiaGPU','AmdGPU')){return (Test-GSVendorSignature $Path $Kind)}
     if($Kind -eq 'IntelGPU'){
       $sha=(Get-FileHash -LiteralPath $Path -Algorithm SHA512).Hash.ToLowerInvariant()
@@ -252,7 +252,7 @@ function Curl-Fetch([string]$url,[string]$destination,[bool]$isHtml=$false,[long
   }
   return $false
 }
-function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[string]$PackageUrl='') {
+function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[string]$PackageUrl='',[string]$PackageSource='Локальный пакет') {
   # One best INF per device, chosen from parsed model sections (exact Hardware ID
   # of THAT device, applicable architecture/build and same device class). A DRP
   # FORCED path label never enables a forced install. Rollback snapshot before,
@@ -266,7 +266,7 @@ function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[s
   foreach($t in @($targets)){
     $sel=Select-GSInfForDevice -Device $t -Models $models -PackageName $PackageName
     if($null -eq $sel.Model){
-      if($PackageName){Log ([string]$t.name+': '+$sel.Reason);$script:GSDeviceOutcome[[string]$t.instanceId]='Incompatible';Write-GSDeviceDecision -Device $t -Decision 'Rejected' -Reason $sel.Reason -Source 'DriverPack' -PackageUrl $PackageUrl}
+      if($PackageName){Log ([string]$t.name+': '+$sel.Reason);$script:GSDeviceOutcome[[string]$t.instanceId]='Incompatible';Write-GSDeviceDecision -Device $t -Decision 'Rejected' -Reason $sel.Reason -Source $PackageSource -PackageUrl $PackageUrl}
       continue
     }
     $trust=Test-GSInfPackageTrust -Model $sel.Model
@@ -274,11 +274,11 @@ function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[s
       $reason=$trust.Reason+'; INF '+(Split-Path $sel.Model.Path -Leaf)
       Log ([string]$t.name+': '+$reason)
       $script:GSDeviceOutcome[[string]$t.instanceId]='Untrusted'
-      Write-GSDeviceDecision -Device $t -Decision 'TrustRejected' -Reason $reason -Source $(if($PackageUrl){'DriverPack'}else{'Локальный пакет'}) -PackageUrl $PackageUrl -PackageVersion ([string]$sel.Model.DriverVersion) -Inf $sel.Model.Path
+      Write-GSDeviceDecision -Device $t -Decision 'TrustRejected' -Reason $reason -Source $PackageSource -PackageUrl $PackageUrl -PackageVersion ([string]$sel.Model.DriverVersion) -Inf $sel.Model.Path
       continue
     }
     Log ([string]$t.name+': '+(Split-Path $sel.Model.Path -Leaf)+' — '+$sel.Reason+' ('+$sel.MatchedId+'); подпись: '+$trust.Signer)
-    Write-GSDeviceDecision -Device $t -Decision 'Selected' -Reason ($sel.Reason+'; '+$trust.Reason) -Source $(if($PackageUrl){'DriverPack'}else{'Локальный пакет'}) -PackageUrl $PackageUrl -PackageVersion ([string]$sel.Model.DriverVersion) -Inf $sel.Model.Path
+    Write-GSDeviceDecision -Device $t -Decision 'Selected' -Reason ($sel.Reason+'; '+$trust.Reason) -Source $PackageSource -PackageUrl $PackageUrl -PackageVersion ([string]$sel.Model.DriverVersion) -Inf $sel.Model.Path
     if(-not $plan.Contains($sel.Model.Path)){$plan[$sel.Model.Path]=New-Object System.Collections.Generic.List[object]}
     $plan[$sel.Model.Path].Add($t)
   }
@@ -305,14 +305,14 @@ function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[s
     if($errorContent){Log ('PnPUtil stderr: '+(($errorContent -replace '\s+',' ').Trim()))}
     if ($code -eq 3010) {$script:Task.needReboot=$true}
     if ($code -notin @(0,3010)) {$script:Task.errors++;Log "PnPUtil завершился с кодом $code"}
-    foreach($target in (ConvertTo-GSStableArray $plan[$inf])){Write-GSDeviceDecision -Device $target -Decision $(if($code -in @(0,3010)){'PnPUtilCompleted'}else{'PnPUtilFailed'}) -Reason $(if($code -in @(0,3010)){'PnPUtil принял пакет; окончательный результат проверяется повторным сканированием'}else{'PnPUtil вернул ошибку; см. отдельные stdout/stderr в диагностике'}) -Source $(if($PackageUrl){'DriverPack'}else{'Локальный пакет'}) -PackageUrl $PackageUrl -Inf $inf -PnPUtilExit $code -RebootRequired ($code -eq 3010)}
+    foreach($target in (ConvertTo-GSStableArray $plan[$inf])){Write-GSDeviceDecision -Device $target -Decision $(if($code -in @(0,3010)){'PnPUtilCompleted'}else{'PnPUtilFailed'}) -Reason $(if($code -in @(0,3010)){'PnPUtil принял пакет; окончательный результат проверяется повторным сканированием'}else{'PnPUtil вернул ошибку; см. отдельные stdout/stderr в диагностике'}) -Source $PackageSource -PackageUrl $PackageUrl -Inf $inf -PnPUtilExit $code -RebootRequired ($code -eq 3010)}
   }
   $newTargets=@(Get-CurrentTargets)
   $stillIds=@($newTargets|ForEach-Object{[string]$_.instanceId})
   foreach($t in $planned){
     $remaining=$stillIds -contains [string]$t.instanceId
     $script:GSDeviceOutcome[[string]$t.instanceId]=if($remaining){'Failed'}else{'Installed'}
-    Write-GSDeviceDecision -Device $t -Decision 'Verified' -Reason $(if($remaining){'После повторного сканирования устройство всё ещё требует драйвер'}elseif($script:Task.needReboot){'Устройство больше не имеет исходной ошибки; для части операции запрошена перезагрузка'}else{'Устройство больше не имеет исходной ошибки'}) -Source $(if($PackageUrl){'DriverPack'}else{'Локальный пакет'}) -PackageUrl $PackageUrl -FinalState $(if($remaining){'StillProblem'}elseif($script:Task.needReboot){'InstalledRebootRequired'}else{'InstalledVerified'}) -RebootRequired $script:Task.needReboot
+    Write-GSDeviceDecision -Device $t -Decision 'Verified' -Reason $(if($remaining){'После повторного сканирования устройство всё ещё требует драйвер'}elseif($script:Task.needReboot){'Устройство больше не имеет исходной ошибки; для части операции запрошена перезагрузка'}else{'Устройство больше не имеет исходной ошибки'}) -Source $PackageSource -PackageUrl $PackageUrl -FinalState $(if($remaining){'StillProblem'}elseif($script:Task.needReboot){'InstalledRebootRequired'}else{'InstalledVerified'}) -RebootRequired $script:Task.needReboot
   }
   if($audio.Count){
     $cmp=Compare-GSAudioHealth -Before $audioBefore -After (Get-GSAudioHealth)
@@ -357,6 +357,7 @@ function Run-Install($packages,$install,$original) {
       if (!(Curl-Fetch $pkg.url $partial $false ([long]$pkg.expectedBytes) $pkgReferer)) {$script:Task.errors++;continue}
       if ($pkg.kind -in @('NvidiaGPU','AmdGPU') -and !(Test-GSVendorSignature $partial $pkg.kind)) {$script:Task.errors++;Remove-Item $partial -Force;continue}
       if ($pkg.kind -eq 'Zip' -and !(Test-Archive $partial)) { Log 'Ответ не является ZIP-архивом';$script:Task.errors++;Remove-Item $partial -Force;continue }
+      if ($pkg.kind -eq 'Zip' -and !(Test-GSPackageDigest $partial $pkg)){Log ('Контрольная сумма пакета производителя изменилась: '+$filename);$script:Task.errors++;Remove-Item -LiteralPath $partial -Force;continue}
       if ($pkg.kind -eq 'IntelGPU') {
         $sha=(Get-FileHash $partial -Algorithm SHA512).Hash.ToLowerInvariant()
         if ($sha -ne $pkg.sha512) {Log 'ОШИБКА: контрольная сумма Intel Graphics не совпала';$script:Task.errors++;Remove-Item $partial -Force;continue}
@@ -406,6 +407,8 @@ function Run-Install($packages,$install,$original) {
     if (Test-Path (Join-Path $script:StateDir 'cancel.flag')) {throw [System.OperationCanceledException]::new('Операция отменена пользователем')}
     $pkg=$item.Package;$path=$item.Path;$filename=$item.FileName
     $newTargets=@(Get-CurrentTargets)
+    $packageTargets=@(Get-PackageTargets $pkg $newTargets $script:actionTargetIds)
+    if(!$packageTargets.Count){Log ('Пропускаем пакет: среди выбранных устройств больше нет подходящей цели. '+$pkg.label);continue}
     if ($pkg.kind -eq 'NvidiaGPU') {
       Write-Status 'Установка' ('Официальный драйвер NVIDIA '+$pkg.version+' — несколько минут, экран может мигнуть')
       Log 'Запуск официального установщика NVIDIA (-s -noreboot -noeula)'
@@ -437,10 +440,9 @@ function Run-Install($packages,$install,$original) {
       if ($exe.ExitCode -in @(2,14,3010)) {$script:Task.needReboot=$true}
       elseif($exe.ExitCode -ne 0){$script:Task.errors++;Log 'Intel Graphics installer returned a failure code'}
     } else {
-      $packageTargets=@(Get-PackageTargets $pkg $newTargets $script:actionTargetIds)
-      if($packageTargets.Count -eq 0){Log ('Архив не относится к выбранным устройствам: '+$pkg.label);continue}
       if(-not $item.ExpandedPath -or !(Test-Path -LiteralPath $item.ExpandedPath)){Log ('Архив пропущен: безопасная распаковка не завершена — '+$filename);continue}
-      Install-MatchingInf $item.ExpandedPath $packageTargets $filename ([string]$pkg.url)
+      $source=if($pkg.PSObject.Properties['source']){[string]$pkg.source}else{'DriverPack'}
+      Install-MatchingInf $item.ExpandedPath $packageTargets $filename ([string]$pkg.url) $source
     }
     $newTargets=@(Get-CurrentTargets)
     $script:Task.remaining=$newTargets.Count
@@ -569,18 +571,6 @@ try {
     }
     $install=($Action -ne 'download')
     Run-Install $packages $install $all
-    if ($install) {
-      # New child devices may appear after installing parent chipset/Serial IO.
-      $before=@($selected|ForEach-Object {$_.instanceId})
-      $later=@(Get-CurrentTargets | Where-Object {$before -notcontains $_.instanceId})
-      if ($later.Count) {
-        Log "Обнаружены дополнительные устройства после установки: $($later.Count)"
-        $script:actionTargetIds=@(@($script:actionTargetIds)+@($later|ForEach-Object{[string]$_.instanceId})|Select-Object -Unique)
-        $script:Task.total+=$later.Count
-        $more=@(Get-Packages $later)
-        Run-Install $more $true $all
-      }
-    }
   }
   $end=@(Get-CurrentTargets)
   if($Action -eq 'scan'){

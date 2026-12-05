@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = '0.11.0.2'
+$version = '0.11.0.3'
 
 $buildInfo = [ordered]@{ Schema=1; AppVersion=$version; ProductVersion='unknown'; SourceCommit='unavailable'; BuildId='unavailable'; BuildAttempt=''; BuiltUtc=''; Components=@{} }
 $buildInfoPath = Join-Path $base 'BuildInfo.json'
@@ -96,6 +96,15 @@ $resultSource = ''
 
 try {
     switch ([string]$request.Action) {
+        'storeverify' {
+            $id=[string]$request.Id
+            if($request.Source -ne 'msstore' -or $id -notmatch '^[A-Za-z0-9]{12}$'){throw 'Invalid Store product ID'}
+            Clear-GSInventoryCache
+            $state=Get-GSExactPackageState -Id $id -Source 'msstore' -AcceptAgreements ([bool]$request.AcceptAgreements) -PresenceOnly
+            $present=$state.Status -in @('Installed','StoreUpdateUnknown','UpdateAvailable')
+            $status=if($present){'InstalledVerified'}else{'StorePresenceUnconfirmed'}
+            $finalResult=New-GSResult -Success $present -Status $status -PackageId $id -Source 'msstore' -NewVersion ([string]$state.InstalledVersion) -TechnicalMessage ([string]$state.Status)
+        }
         'doctor' {
             $doctor = Get-GSDoctorData
             Write-GSDoctorLog -Doctor $doctor

@@ -41,7 +41,7 @@ function Write-GSUiFailure {
  } catch { }
 }
 
-$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.2';SourceCommit='unavailable';BuildId='unavailable'}
+$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.3';SourceCommit='unavailable';BuildId='unavailable'}
 $buildInfoPath=Join-Path $root 'BuildInfo.json'
 if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -LiteralPath $buildInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{Write-GSUiFailure -Component 'BuildInfo.Load' -Exception $_.Exception}}
 [xml]$xaml=@'
@@ -505,9 +505,10 @@ function Get-GSRetryRequest($Operation,$Result){
   'install'{
    if($code -in @('NetworkFailure','DeploymentFailure','WingetError','StoreDeploymentTimeout','ProcessTimeout','SourceUnavailable','UnknownError')){return (@{}+$Operation.Request)}
   }
+  'storeverify'{if([string]$Result.Status -eq 'StorePresenceUnconfirmed'){return (@{}+$Operation.Request)}}
   'bundle'{
    $data=Get-GSUiObjectValue $Result 'Data' $null
-   $failed=@(@(Get-GSUiObjectValue $data 'Items' @())|Where-Object{$_ -and [string]$_.Outcome -notin @('InstalledVerified','UpdateVerified','AlreadyCurrent','StoreUpdateUnknown') -and [string]$_.ErrorCode -ne 'StoreServiceConsentRequired'}|ForEach-Object{[string]$_.Id})
+   $failed=@(@(Get-GSUiObjectValue $data 'Items' @())|Where-Object{$_ -and [string]$_.Outcome -notin @('InstalledVerified','UpdateVerified','AlreadyCurrent','StoreUpdateUnknown') -and [string]$_.ErrorCode -notin @('StoreServiceConsentRequired','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed')}|ForEach-Object{[string]$_.Id})
    if($failed.Count){$items=@(@($Operation.Request.Items)|Where-Object{$failed -contains [string]$_.Id});if($items.Count){$retry=@{}+$Operation.Request;$retry.Items=$items;return $retry}}
    elseif($code -eq 'NetworkFailure'){return (@{}+$Operation.Request)}
   }
@@ -526,7 +527,7 @@ function Set-GSRetryOffer($Request,[bool]$WatchNetwork){
  $script:retryRequest=$Request
  if($null -eq $RetryOperation){return}
  if($null -eq $Request){$RetryOperation.Visibility='Collapsed';Stop-GSNetworkWatch;return}
- $RetryOperation.Content=switch([string]$Request.Action){'bundle'{'Продолжить установку'}'prepare'{'Продолжить подготовку'}default{'Повторить'}}
+ $RetryOperation.Content=switch([string]$Request.Action){'storeverify'{'Проверить установку'}'bundle'{'Продолжить установку'}'prepare'{'Продолжить подготовку'}default{'Повторить'}}
  $RetryOperation.Visibility='Visible'
  if($WatchNetwork){Start-GSNetworkWatch}
 }
@@ -763,7 +764,7 @@ function Open-GSBundle($Bundle,[switch]$SkipStateCheck){
   $box.Content=$panel
   $box.Add_Click({Update-GSBundleSummary})
   [void]$BundleItems.Children.Add($box)
-  [void]$rows.Add([pscustomobject]@{Item=$item;CheckBox=$box;State=$state})
+  [void]$rows.Add([pscustomobject]@{Item=$item;CheckBox=$box;State=$state;StoreLink=$null})
  }
  $script:bundleRows=@($rows.ToArray())
  Update-GSBundleSummary
@@ -785,6 +786,7 @@ function Update-GSBundleSummary {
  $BundleInstall.Content=if($checked -gt 0){'Установить выбранное ('+$checked+')'}else{'Установить выбранное'}
 }
 function Set-GSBundleRowState($Row,[string]$Text,[string]$Color,[bool]$Selectable,[object]$Checked=$null){
+ if($Row.StoreLink){$BundleItems.Children.Remove($Row.StoreLink);$Row.StoreLink=$null}
  $Row.State.Text=$Text;$Row.State.Foreground=$Color
  $Row.CheckBox.IsEnabled=$Selectable
  if(-not $Selectable){$Row.CheckBox.IsChecked=$false}elseif($null -ne $Checked){$Row.CheckBox.IsChecked=[bool]$Checked}
@@ -817,6 +819,16 @@ function Show-GSBundleOutcome($Data){
    default{
     $reason=if([string]$outcome.ErrorCode -eq 'StoreServiceConsentRequired'){'нужно разрешить службы Microsoft Store'}else{[string]$outcome.Message}
     Set-GSBundleRowState $row ('Не установлено: '+$reason) '#E58A7A' $true $true
+    if([string]$outcome.ErrorCode -in @('StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed') -and $row.Item.Source -eq 'msstore' -and $row.Item.Id -match '^[A-Za-z0-9]{12}$'){
+     $row.CheckBox.IsChecked=$false
+     $link=New-Object Windows.Controls.Button
+     $link.Content=('Открыть в Microsoft Store: '+$row.Item.Name)
+     $link.Tag='ms-windows-store://pdp/?ProductId='+$row.Item.Id
+     $link.HorizontalAlignment='Left'
+     $link.Add_Click({param($sender,$eventArgs) try{Start-Process -FilePath ([string]$sender.Tag) -ErrorAction Stop}catch{[void][Windows.MessageBox]::Show($_.Exception.Message,'Microsoft Store')}})
+     $row.StoreLink=$link
+     $BundleItems.Children.Insert($BundleItems.Children.IndexOf($row.CheckBox)+1,$link)
+    }
    }
   }
  }
@@ -922,7 +934,7 @@ $tick.Add_Tick({
    $resultRows=Get-GSUiObjectValue $v 'Results' $null
    if($o.Action -eq 'search' -and $null -ne $resultRows){Load-Results $resultRows}
    $resultSuccess=[bool](Get-GSUiObjectValue $v 'Success' $false)
-   if($resultSuccess -and $o.Action -eq 'install' -and $resultStatus -in @('AlreadyCurrent','InstalledVerified','UpdateVerified','StoreUpdateUnknown')){
+   if($resultSuccess -and $o.Action -in @('install','storeverify') -and $resultStatus -in @('AlreadyCurrent','InstalledVerified','UpdateVerified','StoreUpdateUnknown')){
     $req=$o.Request
     $state=if($resultStatus -eq 'StoreUpdateUnknown' -or ($req.Source -eq 'msstore' -and $resultStatus -eq 'InstalledVerified')){'StoreUpdateUnknown'}else{'Installed'}
     $version=[string](Get-GSUiObjectValue $v 'NewVersion' '')
@@ -944,6 +956,7 @@ $tick.Add_Tick({
     'StoreUpdateUnknown'{'Приложение установлено, но наличие обновления подтвердить не удалось. Изменений не внесено.'}
     'UpdateVerified'{'Установка обновления подтверждена. Запуск приложения не проверялся.'}
     'InstalledVerified'{'Установка приложения подтверждена. Запуск приложения не проверялся.'}
+    'StorePresenceUnconfirmed'{'Регистрация приложения пока не подтверждена. После установки в Microsoft Store нажмите «Проверить установку».'}
     'RepairPartial'{$resultMessage}
     default{$resultMessage}
    }
@@ -1026,11 +1039,15 @@ $tick.Add_Tick({
   $reportAction={[void][Windows.MessageBox]::Show($win,$report,'Подготовка системы',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Warning)}.GetNewClosure()
   [void]$win.Dispatcher.BeginInvoke([Action]$reportAction,[Windows.Threading.DispatcherPriority]::Background)
  }
- if($o.Action -eq 'install' -and $o.Source -eq 'msstore' -and $resultErrorCode -in @('StoreServiceDisabled','StoreServiceRepairFailed') -and [string]$o.Request.Id -match '^[A-Za-z0-9]{12}$'){
+ if($o.Action -eq 'install' -and $o.Source -eq 'msstore' -and $resultErrorCode -in @('StoreServiceDisabled','StoreServiceRepairFailed','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed') -and [string]$o.Request.Id -match '^[A-Za-z0-9]{12}$'){
   $storeUri='ms-windows-store://pdp/?ProductId='+$o.Request.Id
+  $verifyRequest=@{Action='storeverify';Id=$o.Request.Id;Name=$o.Request.Name;Source='msstore';AgreementConsent=$o.AgreementConsent}
+  $offer=${function:Set-GSRetryOffer}
   $fallback={
    $open=[Windows.MessageBox]::Show($win,$resultMessage+"`n`nОткрыть официальную карточку приложения в Microsoft Store?",'Microsoft Store',[Windows.MessageBoxButton]::YesNo)
-   if($open -eq [Windows.MessageBoxResult]::Yes){Start-Process $storeUri}
+   if($open -eq [Windows.MessageBoxResult]::Yes){
+    try{Start-Process -FilePath $storeUri -ErrorAction Stop;& $offer $verifyRequest $false}catch{[void][Windows.MessageBox]::Show($win,$_.Exception.Message,'Microsoft Store')}
+   }
   }.GetNewClosure()
   [void]$win.Dispatcher.BeginInvoke([Action]$fallback,[Windows.Threading.DispatcherPriority]::Background)
  }

@@ -382,6 +382,18 @@ function ConvertFrom-GSException {
             $status = 'NetworkUnavailable'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J3QtdGCINGB0LLRj9C30Lgg0YEg0YHQtdGA0LLQtdGA0LDQvNC4IE1pY3Jvc29mdDog0LfQsNCz0YDRg9C30LrQsCDQv9GA0LXRgNCy0LDQu9Cw0YHRjC4g0J/RgNC+0LLQtdGA0YzRgtC1INC40L3RgtC10YDQvdC10YIg4oCUINC/0L7RgdC70LUg0LLQvtGB0YHRgtCw0L3QvtCy0LvQtdC90LjRjyDRgdCy0Y/Qt9C4IEdhcmFudCBTdG9yZSDQv9GA0LXQtNC70L7QttC40YIg0L/RgNC+0LTQvtC70LbQuNGC0Ywu'))
         }
+        'InstallerServiceDisabled' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KPRgdGC0LDQvdC+0LLRidC40Log0LLQtdGA0L3Rg9C7IDB4ODAwNzA0MjI6INGC0YDQtdCx0YPQtdC80LDRjyDRgdC70YPQttCx0LAg0L7RgtC60LvRjtGH0LXQvdCwLiDQmtCw0LrQsNGPINC40LzQtdC90L3QviDRgdC70YPQttCx0LAsINC/0L4g0Y3RgtC+0LzRgyDQutC+0LTRgyDQvtC/0YDQtdC00LXQu9C40YLRjCDQvdC10LvRjNC30Y8u'))
+        }
+        'StoreAccessDenied' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINC+0YLQutCw0LfQsNC7INCyINC00L7RgdGC0YPQv9C1ICgweDgwMDcwMDA1KS4g0J/RgNC40YfQuNC90LAg0L7RgtC60LDQt9CwINCyINC20YPRgNC90LDQu9C1INC90LUg0YPRgtC+0YfQvdC10L3QsC4='))
+        }
+        'StoreDeploymentAccessDenied' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINC/0L7QtNGC0LLQtdGA0LTQuNC7INC70LjRhtC10L3Qt9C40Y4sINC30LDRgtC10Lwg0L7RgtC60LDQt9Cw0Lsg0L/RgNC4INGD0YHRgtCw0L3QvtCy0LrQtSAoMHg4MDA3MDAwNSku'))
+        }
+        'StoreEntitlementAndDeploymentFailed' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINGB0L7QvtCx0YnQuNC7INC+0LEg0L7RiNC40LHQutC1INC/0L7Qu9GD0YfQtdC90LjRjyDQu9C40YbQtdC90LfQuNC4LCDQt9Cw0YLQtdC8INC+0YLQutCw0LfQsNC7INC/0YDQuCDRg9GB0YLQsNC90L7QstC60LUgKDB4ODAwNzAwMDUpLg=='))
+        }
         'StoreServiceDisabled' {
             $status = 'NeedsRepair'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KHQu9GD0LbQsdCwIFdpbmRvd3MsINC90YPQttC90LDRjyBNaWNyb3NvZnQgU3RvcmUsINC+0YLQutC70Y7Rh9C10L3QsCDQuNC70Lgg0L3QtSDQt9Cw0L/Rg9GB0LrQsNC10YLRgdGPLg=='))

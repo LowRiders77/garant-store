@@ -373,3 +373,10 @@ function Get-GSUnresolvedTargets($Targets,[string[]]$SelectedInstanceIds){
     $p -and $SelectedInstanceIds -contains [string]$p.Value
   })
 }
+
+function Test-GSPackageDigest([string]$Path,$Package){
+  $pin=$Package.PSObject.Properties['sha256']
+  if($null -eq $pin){return $true}
+  if([string]$pin.Value -notmatch '^[0-9a-f]{64}$'){return $false}
+  return ((Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash -eq [string]$pin.Value)
+}

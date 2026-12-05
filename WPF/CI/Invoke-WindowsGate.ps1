@@ -36,8 +36,8 @@ foreach($file in $componentFiles){
 }
 $buildInfo=[ordered]@{
  Schema=1
- AppVersion='0.11.0.2'
- ProductVersion='0.11.0.2 Preview'
+ AppVersion='0.11.0.3'
+ ProductVersion='0.11.0.3 Preview'
  SourceCommit=if($env:GITHUB_SHA){$env:GITHUB_SHA}else{'unavailable'}
  BuildId=if($env:GITHUB_RUN_ID){$env:GITHUB_RUN_ID}else{'local'}
  BuildAttempt=if($env:GITHUB_RUN_ATTEMPT){$env:GITHUB_RUN_ATTEMPT}else{'1'}
@@ -98,6 +98,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $project 'GarantStore.Launcher.vbs'))
 & (Join-Path $PSScriptRoot 'Test-Downloader.ps1')
 & (Join-Path $PSScriptRoot 'Test-UiProgressText.ps1')
 & (Join-Path $PSScriptRoot 'Test-FieldFailures.ps1')
+& (Join-Path $PSScriptRoot 'Test-DecemberField.ps1')
 & (Join-Path $PSScriptRoot 'Test-VendorGpu.ps1')
 & (Join-Path $PSScriptRoot 'Test-BatteryTrust.ps1')
 & (Join-Path $PSScriptRoot 'Test-MachineIdentity.ps1')

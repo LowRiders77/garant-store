@@ -29,6 +29,11 @@ try{
   Update-Log ('Найдено предложений Windows Update: '+$updates.Count)
  }else{
   $selection=@(Load-JsonFile (Join-Path $script:StateDir 'selection.json') @()|ForEach-Object{[string]$_})
+  $excludedUpdates=@()
+  if($Mode -eq 'fallback'){
+   $excludedUpdates=@($selection|Where-Object{$_ -match '^skip-update:'}|ForEach-Object{$_.Substring(12)})
+   $selection=@($selection|Where-Object{$_ -notmatch '^skip-update:'})
+  }
   if($selection.Count -eq 0){throw 'Не выбраны обновления для установки'}
   if($Mode -in @('install','fallback')){
    $preflight=Get-GSWuaInstallPreflight (Get-GSPendingRebootReasons) $selection.Count
@@ -49,7 +54,7 @@ try{
     $p -and $selection -contains [string]$p.Value
    })
    $availableRows=@(for($i=0;$i -lt $available.Count;$i++){ConvertTo-GSWuaDriverRow $available.Item($i)})
-   $selection=@(Get-MatchedWindowsDriverUpdateIds $remainingDevices $availableRows)
+   $selection=@(Get-MatchedWindowsDriverUpdateIds $remainingDevices $availableRows | Where-Object {$excludedUpdates -notcontains $_})
    Update-Log ('Свежий резервный поиск: проблемных устройств '+$remainingDevices.Count+'; совпадающих предложений Windows Update '+$selection.Count)
    if($selection.Count -eq 0){
     $script:UpdateTask.scanned=$true;$script:UpdateTask.percent=100

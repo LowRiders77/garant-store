@@ -102,13 +102,39 @@ function Get-GSPackagePriority($Package){
   return 60
 }
 
+function Get-GSMsiRadioPackage($Device,$Board,[string]$Architecture,[int]$Build) {
+  if(!$Board -or $Architecture -ne 'AMD64' -or $Build -lt 22000){return}
+  if($Board.Manufacturer -notmatch '^(Micro-Star International|MSI\b)' -or
+     $Board.Product -notmatch '\bMS-7D75\b'){return}
+  $ids=@($Device.hardwareIds)
+  $wifi='PCI\VEN_14C3&DEV_0616&SUBSYS_061614C3'
+  $bluetooth='USB\VID_0E8D&PID_0616&MI_00'
+  if($ids -contains $wifi){
+    $id=$wifi;$file='amd_wifi_driver.zip';$version='3.05.00.1415';$size=8002900
+    $digest='d73229f99f1cc470fbeaea888896d099fa4ba6a90719262368358f05caf93dc3'
+  }elseif($ids -contains $bluetooth){
+    $id=$bluetooth;$file='amd_bt_driver.zip';$version='1.1146.0.602';$size=2565251
+    $digest='7834ba653db24ce7cdb18cc6b98cdc640fcf4e45a2eeeb2a2dc9d113aea431c2'
+  }else{return}
+  return [pscustomobject]@{url=('https://download.msi.com/dvr_exe/mb/'+$file);kind='Zip';source='MSI';label=('MSI '+$file+' '+$version);version=$version;sha256=$digest;expectedBytes=$size;ids=@($id);referer='https://www.msi.com/'}
+}
 function Get-Packages($devices,[switch]$KnownOnly) {
   $catalog = @()
   $db=Join-Path $script:Root 'DRP_Known_Links.csv'
   if (Test-Path $db) {$catalog=@(Import-Csv $db)}
   $res=New-Object System.Collections.Generic.List[object]
+  $boardRead=$false;$board=$null
   foreach ($d in $devices) {
     $keys = @(Get-NormalIds $d)
+    if($keys -contains 'PCI\VEN_14C3&DEV_0616&SUBSYS_061614C3' -or $keys -contains 'USB\VID_0E8D&PID_0616&MI_00'){
+      if(!$boardRead){$boardRead=$true;try{$board=Get-CimInstance Win32_BaseBoard -ErrorAction Stop | Select-Object -First 1}catch{}}
+      $arch=if($env:PROCESSOR_ARCHITEW6432){$env:PROCESSOR_ARCHITEW6432}else{$env:PROCESSOR_ARCHITECTURE}
+      $oem=Get-GSMsiRadioPackage $d $board $arch ([Environment]::OSVersion.Version.Build)
+      if($oem){
+        if(!@($res | Where-Object {$_.url -eq $oem.url}).Count){$res.Add($oem)}
+        Log ('Официальный пакет платы: '+$oem.label);continue
+      }
+    }
     # NVIDIA / AMD: только официальный пакет производителя (с фирменной панелью).
     if ($d.kind -eq 'GPU' -and -not $KnownOnly -and @($keys | Where-Object {$_ -match '^PCI\\VEN_(10DE|1002)&DEV_'}).Count) {
       $fetch = { param($u,$r) Get-GSWebText $u $r }
