@@ -357,6 +357,11 @@ function Run-WinGet([string[]]$Arguments) {
 }
 try {
  $main=Wait-MainWindow
+ if($Scenario -eq 'lifecycle'){
+  $info=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $InstallRoot 'BuildInfo.json')|ConvertFrom-Json
+  $sidebar=Find-ByAutomationId $main 'SidebarBuild'
+  if(-not $sidebar -or $sidebar.Current.Name -notlike ('*'+$info.AppVersion+'*'+$info.BuildId+'*'+$info.SourceCommit.Substring(0,7)+'*')){throw 'Sidebar build identity does not match the installed manifest'}
+ }
  switch -Regex ($Scenario) {
   '^webview2-(install|installed)$' {
    # Must run on a disposable, genuinely WebView2-free Windows instance.

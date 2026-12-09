@@ -359,6 +359,18 @@ function Get-GSWingetTelemetryKind {
     return 'None'
 }
 
+function Get-GSStoreDenialCode([string]$Id,[string]$LogText){
+    if($Id -notmatch '^[A-Za-z0-9]{12}$'){return 'StoreAccessDenied'}
+    $product=[regex]::Escape($Id)
+    if($LogText -notmatch ("(?im)MSStore install failed\. ProductId: "+$product+"\s+HResult: 0x80070005\b")){return 'StoreAccessDenied'}
+    $attempt=[regex]::Match($LogText,("(?is)Getting entitlement for ProductId: "+$product+"\s+(?:(?!Getting entitlement for ProductId:).)*?MSStore install failed\. ProductId: "+$product+"\s+HResult: 0x80070005\b"))
+    if($attempt.Success){
+        if($attempt.Value -match 'Get entitlement failed\.'){return 'StoreEntitlementAndDeploymentFailed'}
+        if($attempt.Value -match 'Get entitlement succeeded\.'){return 'StoreDeploymentAccessDenied'}
+    }
+    return 'StoreAccessDenied'
+}
+
 function Invoke-GSWinget {
     param(
         [Parameter(Mandatory=$true)][string[]]$Arguments,
@@ -378,6 +390,7 @@ function Invoke-GSWinget {
 
     $result = Invoke-GSNativeProcess -FileName $exe -Arguments $Arguments -TimeoutSeconds $TimeoutSeconds -TelemetryKind $telemetryKind
 
+    Write-GSLog -Message ('winget exit='+$result.ExitCode) -Level 'INFO'
     if (-not $SuppressOutput) {
         Write-GSWingetOutput -Text $result.StdOut -Level 'WINGET'
         Write-GSWingetOutput -Text $result.StdErr -Level 'WINGET-ERR'
@@ -389,7 +402,21 @@ function Invoke-GSWinget {
         throw (New-GSClassifiedException -Code 'AccessViolation' -Message 'WinGet crashed with 0xC0000005.')
     }
 
-    if ($result.ExitCode -eq -2147023838 -or $combinedOutput -match '(?i)0x80070422') {
+    if ($telemetryKind -eq 'Store' -and $result.ExitCode -ne 0 -and
+        ($result.ExitCode -eq -2147024891 -or $combinedOutput -match '(?i)0x80070005')){
+        $index=[Array]::IndexOf($Arguments,'--id')
+        $id=if($index -ge 0 -and $index+1 -lt $Arguments.Count){$Arguments[$index+1]}else{''}
+        $native=''
+        if($result.PSObject.Properties['Telemetry'] -and $result.Telemetry -and $result.Telemetry.PSObject.Properties['NativeLog'] -and $result.Telemetry.NativeLog){
+            $native=Read-GSTailText -Path $result.Telemetry.NativeLog
+        }
+        $code=Get-GSStoreDenialCode $id $native
+        throw (New-GSClassifiedException -Code $code -Message ('Microsoft Store returned 0x80070005 for '+$id+'; evidence='+$code))
+    }
+    if ($result.ExitCode -ne 0 -and ($result.ExitCode -eq -2147023838 -or $combinedOutput -match '(?i)0x80070422')) {
+        if($telemetryKind -ne 'Store'){
+            throw (New-GSClassifiedException -Code 'InstallerServiceDisabled' -Message 'WinGet operation returned ERROR_SERVICE_DISABLED (0x80070422).')
+        }
         throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message 'Microsoft Store operation failed with 0x80070422 (ERROR_SERVICE_DISABLED).')
     }
 

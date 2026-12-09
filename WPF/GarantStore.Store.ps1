@@ -72,7 +72,10 @@ function Invoke-GSStorePackagePipeline {
         throw (New-GSClassifiedException -Code 'InternalError' -Message 'Microsoft Store installed state could not be verified. The operation was blocked.')
     }
 
-    $serviceRepair = Ensure-GSStoreServicePrerequisites -AllowServiceChanges $AllowServiceChanges
+    $serviceRepair = Ensure-GSStoreServicePrerequisites -AllowServiceChanges $AllowServiceChanges -DeploymentReportedDisabled:$AllowServiceChanges
+    $integrity=Get-GSProcessIntegrity
+    $admin=try{([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)}catch{'unknown'}
+    Write-GSLog -Message ('Store deployment: id='+$Id+'; source=msstore; elevated='+$admin+'; integrity='+$integrity+'; serviceConsent='+$AllowServiceChanges) -Level 'INFO'
     Write-GSProgress -Stage 'PreparingInstall' -Indeterminate $true -Detail 'WinGetCapabilities'
     $command = if ($before.Status -eq 'UpdateAvailable') { 'upgrade' } else { 'install' }
 
@@ -85,6 +88,7 @@ function Invoke-GSStorePackagePipeline {
 
     while ($attempt -lt $maxAttempts) {
         $attempt++
+        $started=Get-Date
 
         try {
             Write-GSLog -Message ('Store action attempt ' + $attempt + '/' + $maxAttempts + ': ' + $command + '; agreements=accepted-for-operation') -Level 'INFO'
@@ -104,6 +108,15 @@ function Invoke-GSStorePackagePipeline {
             break
         } catch {
             $failureMessage = [string]$_.Exception.Message
+            if($failureMessage -match '^GSERR:StoreDeploymentAccessDenied:'){
+                Write-GSStoreDenialEvidence -ProductId $Id -Since $started
+                if(-not $AllowServiceChanges){Ensure-GSStoreServicePrerequisites -DeploymentDeniedAfterEntitlement -Since $started}
+                throw
+            }
+            if($failureMessage -match '^GSERR:StoreServiceDisabled:' -and -not $AllowServiceChanges){
+                Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled -Since $started
+                throw
+            }
 
             if ($failureMessage -match '^GSERR:ProcessTimeout:') {
                 $timeoutState = $null
@@ -163,6 +176,7 @@ function Invoke-GSStorePackagePipeline {
         throw (New-GSClassifiedException -Code 'DeploymentFailure' -Message 'Microsoft Store action returned, but exact post-verification did not detect the selected product.')
     }
 
+    if($after.PSObject.Properties['StateOrigin']){Write-GSLog -Message ('Post-verification method='+$after.StateOrigin+'; id='+$Id) -Level 'INFO'}
     $outcome = if ($command -eq 'upgrade') {
         'UpdateVerified'
     } else {

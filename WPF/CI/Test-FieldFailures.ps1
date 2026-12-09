@@ -32,6 +32,14 @@ $script:nativeExit=-2133837819
 $script:nativeOut='Найдено WhatsApp [9NKSQGP7F2NH]'+"`n"+'Не удалось установить или обновить пакет Microsoft Store. Код ошибки: 0x80d03805'
 function Get-GSWingetPath { 'C:\winget.exe' }
 function Invoke-GSNativeProcess { param([string]$FileName,[string[]]$Arguments,[int]$TimeoutSeconds,[string]$TelemetryKind='None') [pscustomobject]@{ExitCode=$script:nativeExit;StdOut=$script:nativeOut;StdErr='';ElapsedSeconds=1;Telemetry=$null} }
+$previousExit=$script:nativeExit;$previousOut=$script:nativeOut
+$script:nativeExit=-2147023838;$script:nativeOut='0x80070422'
+Assert-Throws 'DirectX is a WinGet source installer' {Invoke-GSWinget -Arguments @('install','--id','Microsoft.DirectX','--source','winget')} 'GSERR:InstallerServiceDisabled'
+Assert-Throws 'Store disabled service' {Invoke-GSWinget -Arguments @('install','--id','9NKSQGP7F2NH','--source','msstore')} 'GSERR:StoreServiceDisabled'
+$script:nativeExit=-2147024891;$script:nativeOut='0x80070005'
+Assert-Throws 'Store denial without correlated log' {Invoke-GSWinget -Arguments @('install','--id','9NKSQGP7F2NH','--source','msstore')} 'GSERR:StoreAccessDenied'
+$script:nativeExit=$previousExit;$script:nativeOut=$previousOut
+
 Assert-Throws 'install stall -> NetworkFailure' { Invoke-GSWinget -Arguments @('install','--id','9NKSQGP7F2NH','--source','msstore') -SuppressOutput } '^GSERR:NetworkFailure:.*0x80d03805'
 $script:nativeExit=-1978335173;$script:nativeOut='SSL Error: WINHTTP_CALLBACK_STATUS_FLAG_SECURITY_CHANNEL_ERROR internal error.'+"`n"+'0x8a15003b : Внутренняя ошибка REST API'
 Assert-Throws 'show ssl -> NetworkFailure (not PackageNotFound)' { Confirm-GSWingetPackage -Id '9NKSQGP7F2NH' -Source 'msstore' -AcceptAgreements $true } '^GSERR:NetworkFailure:'

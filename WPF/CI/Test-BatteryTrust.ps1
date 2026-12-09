@@ -1,6 +1,5 @@
 ﻿# Battery telemetry trust (field: T159R reported 4 117 of 4 117 mAh = "100% хорошее").
-# Equal raw capacities or a placeholder serial -> "Данные не подтверждены":
-# no health %, no wear 0%, no green bar - and no claim that the battery is worn.
+# Keep plausible equal/near-design packs measurable and flag invalid telemetry independently.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -20,7 +19,7 @@ $normal=B 41600 36620 392
 $a=Get-GSBatteryAssessment $normal
 Assert-Equal 'normal status' 'Confirmed' $a.Status
 Assert-Equal 'normal health (floor)' 88 $a.HealthPercent
-if((Format-GSPower $normal) -notmatch '^\d[\d ]* из [\d ]+ mAh · состояние 88% \(хорошее\) · циклов заряда: 392$'){throw ('normal text: '+(Format-GSPower $normal))}
+Assert-Equal 'normal text' '36 620 из 41 600 мВт·ч · состояние 88% (хорошее) · Циклов по данным контроллера: 392' (Format-GSPower $normal)
 Assert-Equal 'normal trust' 'Confirmed' (Get-GSBatteryTrust $normal)
 
 # Absent
@@ -31,19 +30,15 @@ Assert-Equal 'absent trust' 'Absent' (Get-GSBatteryTrust @())
 # Equal raw capacities (T159R photo: 4 117 of 4 117 mAh)
 $equal=B 47550 47550 0 $false 11550
 $e=Get-GSBatteryAssessment $equal
-Assert-Equal 'equal status' 'Unconfirmed' $e.Status
-Assert-Equal 'equal health hidden' -1 (Get-GSBatteryHealth $equal)
-$text=Format-GSPower $equal
-if($text -notmatch '^Данные не подтверждены · ' -or $text -match 'хорошее|100%|износ'){throw ('equal text: '+$text)}
-if($text -notmatch 'точно равна паспортной'){throw 'equal reason missing'}
-
-# Equal only after mWh->mAh rounding: raw differs -> still confirmed, not "unconfirmed"
-$rounded=B 42001 42000 10 $false 11550
-$r=Get-GSBatteryAssessment $rounded
-Assert-Equal 'rounded status' 'Confirmed' $r.Status
-Assert-Equal 'rounded display equal' $true $r.DisplayEqual
-Assert-Equal 'rounded health floor' 99 $r.HealthPercent
-if((Format-GSPower $rounded) -notmatch 'значения округлены'){throw 'rounding note missing'}
+Assert-Equal 'equal status' 'Confirmed' $e.Status
+Assert-Equal 'equal health' 100 (Get-GSBatteryHealth $equal)
+$honor=B 41428 41818 42
+Assert-Equal 'Honor health' 100 (Get-GSBatteryHealth $honor)
+$expected='41 818 из 41 428 мВт·ч · состояние 100% (хорошее) · Циклов по данным контроллера: 42'
+Assert-Equal 'Honor power' $expected (Format-GSPower $honor)
+$honor.DesignVoltage=12400
+Assert-Equal 'Honor at different voltage' $expected (Format-GSPower $honor)
+Assert-Equal 'near design' 99 (Get-GSBatteryHealth (B 42001 42000))
 
 # Placeholder serial with plausible numbers
 $fake=B 41600 39000 5 $true
@@ -51,6 +46,8 @@ Assert-Equal 'fake serial status' 'Unconfirmed' (Get-GSBatteryAssessment $fake).
 if((Format-GSPower $fake) -notmatch 'заглушка'){throw 'serial reason missing'}
 if((Format-GSBattery $fake) -match '% ёмкости'){throw 'legacy text shows health for unconfirmed battery'}
 
+Assert-Equal 'missing and malformed capacities' 'Invalid' (Get-GSBatteryAssessment ([pscustomobject]@{Present=$true;FullChargeCapacity='invalid'})).Status
+Assert-Equal 'unreadable cycle count' $null (Get-GSBatteryAssessment ([pscustomobject]@{Present=$true;DesignCapacity=41000;FullChargeCapacity=41000;CycleCount='4294967295'})).Cycles
 # Invalid values
 Assert-Equal 'zero design' 'Invalid' (Get-GSBatteryAssessment (B 0 30000)).Status
 Assert-Equal 'implausible design' 'Invalid' (Get-GSBatteryAssessment (B 999999 500000)).Status
@@ -62,12 +59,13 @@ Assert-Equal 'invalid health hidden' -1 (Get-GSBatteryHealth (B 0 30000))
 $two=@((B 23000 20000 100),(B 23000 18000 200))
 Assert-Equal 'two health = worst' 78 (Get-GSBatteryHealth $two)
 if((Format-GSPower $two) -notmatch '^АКБ 1: .* \+ АКБ 2: '){throw ('two text: '+(Format-GSPower $two))}
-$mixed=@((B 23000 20000 100),(B 23000 23000 0))
+$mixed=@((B 23000 20000 100),(B 23000 23000 0 $true))
 Assert-Equal 'mixed health hidden' -1 (Get-GSBatteryHealth $mixed)
 Assert-Equal 'mixed trust' 'Unconfirmed' (Get-GSBatteryTrust $mixed)
 
 # Summary + every output (HTML tiles, WPF/TXT rows, JSON) agree
 $raw=[pscustomobject]@{Manufacturer='T159R';Model='T159R';Version='';BoardManufacturer='';BoardProduct='EM_APX938_V2.0';Board='';ComputerName='X';PcSystemType=2;CpuName='AMD Ryzen 9 6900HX with Radeon Graphics';Cores=8;Threads=16;Gpus=@();MemoryModules=@();Disks=@();Panels=@();Battery=$equal;Batteries=@($equal)}
+$raw.Batteries=@($fake)
 $summary=New-GSSystemSummary $raw
 Assert-Equal 'summary health' -1 $summary.BatteryHealth
 Assert-Equal 'summary trust' 'Unconfirmed' $summary.BatteryTrust

@@ -105,14 +105,14 @@ function Get-GSDriverSourceUri($Device){
   if(@($ids|Where-Object{$_ -match '^PCI\\VEN_8086&DEV_'}).Count){return 'https://www.intel.com/content/www/us/en/support/detect.html'}
  }
  $id=$ids|Where-Object{$_ -match '^(PCI\\VEN_[0-9A-F]{4}&DEV_|USB\\VID_|ACPI\\)'}|Select-Object -First 1
- if(-not $id){return 'https://driverpack.io/en/hwids/'}
- return 'https://driverpack.io/en/hwids/'+[uri]::EscapeDataString($id)
+ if(-not $id){return 'https://www.catalog.update.microsoft.com/'}
+ return 'https://www.catalog.update.microsoft.com/Search.aspx?q='+[uri]::EscapeDataString($id)
 }
 
 function Open-GSDriverSource {
  $selected=@(Get-GSSelectedDriverRows $script:driverDevices.ItemsSource)
  $targets=@($selected|Where-Object{[string](Get-GSDriverProperty $_ 'kind' '') -in @('Missing','Issue','GPU')})
- if($targets.Count -ne 1){[void][Windows.MessageBox]::Show('Отметьте ровно одно устройство, чтобы открыть для него подходящий источник драйвера. Для видеокарты откроется сайт её производителя, для остальных устройств — поиск DriverPack по Hardware ID.','Источник драйвера',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Information);return}
+ if($targets.Count -ne 1){[void][Windows.MessageBox]::Show('Отметьте ровно одно устройство, чтобы открыть для него подходящий источник драйвера. Для видеокарты откроется сайт её производителя, для остальных устройств — поиск в каталоге Microsoft по Hardware ID.','Источник драйвера',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Information);return}
  $url=Get-GSDriverSourceUri $targets[0]
  try{Start-Process -FilePath $url;Write-GSDriverUiLog 'SOURCE OPEN' ([string](Get-GSDriverProperty $targets[0] 'hwid' '')+' | '+$url);$script:driverHint.Text='Источник открыт в браузере. После скачивания ZIP используйте «Установить из папки».'}catch{$script:driverHint.Text='Не удалось открыть источник: '+$_.Exception.Message}
 }
@@ -254,10 +254,10 @@ function Apply-GSDriverSnapshot($Snapshot){
   $libraryRows=@($devices|Where-Object{[string](Get-GSDriverProperty $_ 'kind' '') -eq 'Library'})
   $inventoryCount=@($devices|Where-Object{[string](Get-GSDriverProperty $_ 'kind' '') -eq 'Inventory'}).Count
   $eligibleCount=@($devices|Where-Object{[string](Get-GSDriverProperty $_ 'kind' '') -in @('Missing','Issue','GPU','Update','Library') -and [bool](Get-GSDriverProperty $_ 'canSelect' $false)}).Count
-  $script:driverDeviceCount.Text=('Требуют внимания: '+($problemRows.Count+$updateRows.Count)+'  •  установленные драйверы: '+$inventoryCount+'  •  компоненты: '+$libraryRows.Count)
+  $script:driverDeviceCount.Text=('Нужно установить: '+$problemRows.Count+'  •  обновления Windows Update: '+$updateRows.Count+'  •  установленные драйверы: '+$inventoryCount+'  •  компоненты: '+$libraryRows.Count)
   $script:driverViewAll.IsEnabled=($inventoryCount -gt 0)
   $script:driverViewComponents.IsEnabled=($libraryRows.Count -gt 0)
-  if(($problemRows.Count+$updateRows.Count) -eq 0 -and -not $busy){$script:driverHint.Text='Все обнаруженные устройства работают исправно. Подтверждённых обновлений нет.'}
+  if(($problemRows.Count+$updateRows.Count) -eq 0 -and -not $busy){$script:driverHint.Text='Windows не сообщает об ошибках PnP. Подтверждённых обновлений нет.'}
   elseif($devices.Count -eq 0 -and -not $busy){$script:driverHint.Text='Драйверы актуальны; обновлений и недостающих библиотек не найдено.'}
   elseif(-not $busy -and $eligibleCount -eq 0){$script:driverHint.Text='Нет доступных обновлений для выбора. Установленные драйверы показаны для справки; неизвестная актуальность не означает, что их нужно заменять.'}
   elseif(-not $busy){$script:driverHint.Text='Выберите подходящие элементы в нужной категории. Установленные драйверы без подтверждённого обновления остаются только для справки.'}
@@ -274,8 +274,8 @@ function Apply-GSDriverSnapshot($Snapshot){
   $kind=[string](Get-GSDriverProperty $device 'kind' '')
   $kindText=switch($kind){'Update'{'Обновление Windows Update'}'Library'{[string](Get-GSDriverProperty $device 'libraryStatus' 'Компонент Windows')}'Inventory'{'Актуальность не проверена'}'GPU'{'Базовый видеодрайвер'}'Issue'{'Ошибка устройства, код '+[string](Get-GSDriverProperty $device 'code' '?')}default{'Драйвер не установлен'}}
   if($null -eq $device.PSObject.Properties['KindText']){$device|Add-Member -NotePropertyName KindText -NotePropertyValue $kindText}else{$device.KindText=$kindText}
-  $category=if($kind -eq 'Inventory'){'Установленные драйверы'}elseif($kind -eq 'Library'){'Системные компоненты'}else{'Требуют внимания'}
-  $order=if($kind -eq 'Inventory'){1}elseif($kind -eq 'Library'){2}else{0}
+  $category=if($kind -eq 'Inventory'){'Установленные драйверы'}elseif($kind -eq 'Library'){'Системные компоненты'}elseif($kind -eq 'Update'){'Обновления Windows Update'}else{'Драйверы для установки'}
+  $order=if($kind -in @('Missing','Issue','GPU')){0}elseif($kind -eq 'Update'){1}elseif($kind -eq 'Inventory'){2}else{3}
   if($null -eq $device.PSObject.Properties['DisplayCategory']){$device|Add-Member -NotePropertyName DisplayCategory -NotePropertyValue $category}else{$device.DisplayCategory=$category}
   if($null -eq $device.PSObject.Properties['DisplayOrder']){$device|Add-Member -NotePropertyName DisplayOrder -NotePropertyValue $order}else{$device.DisplayOrder=$order}
   if($kind -eq 'Inventory'){$device.Selected=$false;if($null -eq $device.PSObject.Properties['canSelect']){$device|Add-Member -NotePropertyName canSelect -NotePropertyValue $false}else{$device.canSelect=$false}}
@@ -372,16 +372,16 @@ function Test-GSDriverSpeakers {
   $endpoints=@()
   try{$endpoints=@(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction Stop|Where-Object{[string]$_.InstanceId -like 'SWD\MMDEVAPI\{0.0.0.*'}|ForEach-Object{[pscustomobject]@{Status=[string]$_.Status;Name=[string]$_.FriendlyName}})}catch{$endpoints=@()}
   $verdict=Get-GSSoundTestVerdict $endpoints ''
-  if(-not $verdict.Play){$script:driverHint.Text=$verdict.Text;Write-GSDriverUiLog 'sound-test' $verdict.State;return}
+  if(-not $verdict.Play){$script:driverHint.Text=$verdict.Text;Write-GSDriverUiLog 'sound-test' $verdict.State;[void][Windows.MessageBox]::Show($verdict.Text,'Проверка звука',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Warning);return}
   $wav=@('Windows Notify System Generic.wav','Windows Background.wav','chimes.wav','tada.wav')|ForEach-Object{Join-Path $env:WINDIR ('Media\'+$_)}|Where-Object{Test-Path -LiteralPath $_}|Select-Object -First 1
-  if(-not $wav){$script:driverHint.Text='Не найден системный звук для теста (папка Windows\Media пуста).';Write-GSDriverUiLog 'sound-test' 'NoSample';return}
+  if(-not $wav){$script:driverHint.Text='Не найден системный звук для теста (папка Windows\Media пуста).';Write-GSDriverUiLog 'sound-test' 'NoSample';[void][Windows.MessageBox]::Show($script:driverHint.Text,'Проверка звука',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Warning);return}
   $player=New-Object System.Media.SoundPlayer $wav
   try{$player.PlaySync();Start-Sleep -Milliseconds 250;$player.PlaySync()}finally{$player.Dispose()}
   $answer=[Windows.MessageBox]::Show('Вы услышали тестовый сигнал из динамиков (или наушников)?','Проверка звука',[Windows.MessageBoxButton]::YesNo,[Windows.MessageBoxImage]::Question)
   $final=Get-GSSoundTestVerdict $endpoints ([string]$answer)
   $script:driverHint.Text=$final.Text
   Write-GSDriverUiLog 'sound-test' ($final.State+' endpoints='+@($endpoints|Where-Object{$_.Status -eq 'OK'}).Count)
- }catch{$script:driverHint.Text='Проверка звука не выполнена: '+$_.Exception.Message}
+ }catch{$script:driverHint.Text='Проверка звука не выполнена: '+$_.Exception.Message;Write-GSDriverUiLog 'sound-test' ('Error '+$_.Exception.Message);[void][Windows.MessageBox]::Show($script:driverHint.Text,'Проверка звука',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Error)}
 }
 
 function Save-GSDriverDiagnostics {

@@ -353,6 +353,9 @@ function ConvertFrom-GSException {
             $status = 'NeedsRepair'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luR2V0INC40LvQuCBBcHAgSW5zdGFsbGVyINC/0L7QstGA0LXQttC00ZHQvS4g0J3QsNC20LzQuNGC0LUgwqvQktC+0YHRgdGC0LDQvdC+0LLQuNGC0YwgV2luR2V0wrsu'))
         }
+        'StoreDownloadRepairConsentRequired' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J/QvtGB0LvQtSDQv9C+0LvRg9GH0LXQvdC40Y8g0LvQuNGG0LXQvdC30LjQuCBTdG9yZSDQvtGC0LrQsNC30LDQuyDQsiDRg9GB0YLQsNC90L7QstC60LUgKDB4ODAwNzAwMDUpLiDQndCwINC60L7QvNC/0YzRjtGC0LXRgNC1INC+0YLQutC70Y7Rh9C10L3RiyDRgdC70YPQttCx0Ysg0LfQsNCz0YDRg9C30LrQuC4='))
+        }
         'StoreServiceConsentRequired' {
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0JTQu9GPINGD0YHRgtCw0L3QvtCy0LrQuCDQuNC3IE1pY3Jvc29mdCBTdG9yZSDQvdGD0LbQvdC+INCy0YDQtdC80LXQvdC90L4g0LfQsNC/0YPRgdGC0LjRgtGMINGB0LjRgdGC0LXQvNC90YvQtSDRgdC70YPQttCx0YsgV2luZG93cy4gR2FyYW50IFN0b3JlINC90LjRh9C10LPQviDQvdC1INC80LXQvdGP0Lsg4oCUINC/0L7QtNGC0LLQtdGA0LTQuNGC0LUg0YDQsNC30YDQtdGI0LXQvdC40LUg0LIg0YHQu9C10LTRg9GO0YnQtdC8INC+0LrQvdC1Lg=='))
         }
@@ -382,6 +385,18 @@ function ConvertFrom-GSException {
             $status = 'NetworkUnavailable'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J3QtdGCINGB0LLRj9C30Lgg0YEg0YHQtdGA0LLQtdGA0LDQvNC4IE1pY3Jvc29mdDog0LfQsNCz0YDRg9C30LrQsCDQv9GA0LXRgNCy0LDQu9Cw0YHRjC4g0J/RgNC+0LLQtdGA0YzRgtC1INC40L3RgtC10YDQvdC10YIg4oCUINC/0L7RgdC70LUg0LLQvtGB0YHRgtCw0L3QvtCy0LvQtdC90LjRjyDRgdCy0Y/Qt9C4IEdhcmFudCBTdG9yZSDQv9GA0LXQtNC70L7QttC40YIg0L/RgNC+0LTQvtC70LbQuNGC0Ywu'))
         }
+        'InstallerServiceDisabled' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KPRgdGC0LDQvdC+0LLRidC40Log0LLQtdGA0L3Rg9C7IDB4ODAwNzA0MjI6INGC0YDQtdCx0YPQtdC80LDRjyDRgdC70YPQttCx0LAg0L7RgtC60LvRjtGH0LXQvdCwLiDQmtCw0LrQsNGPINC40LzQtdC90L3QviDRgdC70YPQttCx0LAsINC/0L4g0Y3RgtC+0LzRgyDQutC+0LTRgyDQvtC/0YDQtdC00LXQu9C40YLRjCDQvdC10LvRjNC30Y8u'))
+        }
+        'StoreAccessDenied' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINC+0YLQutCw0LfQsNC7INCyINC00L7RgdGC0YPQv9C1ICgweDgwMDcwMDA1KS4g0J/RgNC40YfQuNC90LAg0L7RgtC60LDQt9CwINCyINC20YPRgNC90LDQu9C1INC90LUg0YPRgtC+0YfQvdC10L3QsC4='))
+        }
+        'StoreDeploymentAccessDenied' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINC/0L7QtNGC0LLQtdGA0LTQuNC7INC70LjRhtC10L3Qt9C40Y4sINC30LDRgtC10Lwg0L7RgtC60LDQt9Cw0Lsg0L/RgNC4INGD0YHRgtCw0L3QvtCy0LrQtSAoMHg4MDA3MDAwNSku'))
+        }
+        'StoreEntitlementAndDeploymentFailed' {
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TWljcm9zb2Z0IFN0b3JlINGB0L7QvtCx0YnQuNC7INC+0LEg0L7RiNC40LHQutC1INC/0L7Qu9GD0YfQtdC90LjRjyDQu9C40YbQtdC90LfQuNC4LCDQt9Cw0YLQtdC8INC+0YLQutCw0LfQsNC7INC/0YDQuCDRg9GB0YLQsNC90L7QstC60LUgKDB4ODAwNzAwMDUpLg=='))
+        }
         'StoreServiceDisabled' {
             $status = 'NeedsRepair'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KHQu9GD0LbQsdCwIFdpbmRvd3MsINC90YPQttC90LDRjyBNaWNyb3NvZnQgU3RvcmUsINC+0YLQutC70Y7Rh9C10L3QsCDQuNC70Lgg0L3QtSDQt9Cw0L/Rg9GB0LrQsNC10YLRgdGPLg=='))
@@ -389,6 +404,10 @@ function ConvertFrom-GSException {
         'StorePolicyBlocked' {
             $status = 'BlockedByPolicy'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KPRgdGC0LDQvdC+0LLQutCwIE1pY3Jvc29mdCBTdG9yZSDQt9Cw0LHQu9C+0LrQuNGA0L7QstCw0L3QsCDQv9C+0LvQuNGC0LjQutC+0LkgV2luZG93cy4gR2FyYW50IFN0b3JlINC90LUg0LjQt9C80LXQvdGP0Lsg0YHQu9GD0LbQsdGLINC4INC/0L7Qu9C40YLQuNC60LguINCe0LHRgNCw0YLQuNGC0LXRgdGMINC6INCw0LTQvNC40L3QuNGB0YLRgNCw0YLQvtGA0YMgV2luZG93czsg0LXRgdC70LggU3RvcmUg0L7RgtC60LvRjtGH0ZHQvSDQvdCw0LzQtdGA0LXQvdC90L4sINC40YHQv9C+0LvRjNC30YPQudGC0LUgV2hhdHNBcHAgV2ViLg=='))
+        }
+        'StoreServiceRepairFailed' {
+            $status='NeedsRepair'
+            $userMessage=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luZG93cyDQt9Cw0L/RgNC10YLQuNC70LAg0LjQt9C80LXQvdC10L3QuNC1INGB0LvRg9C20LHRiyDQuNC70Lgg0L3QtSDRg9C60LDQt9Cw0LvQsCDRgtC+0YfQvdGD0Y4g0LfQsNCy0LjRgdC40LzQvtGB0YLRjC4g'))+$message
         }
         'ServiceElevationDeclined' {
             $status = 'Cancelled'
