@@ -36,8 +36,8 @@ foreach($file in $componentFiles){
 }
 $buildInfo=[ordered]@{
  Schema=1
- AppVersion='0.11.0.3'
- ProductVersion='0.11.0.3 Preview'
+ AppVersion='0.11.0.4'
+ ProductVersion='0.11.0.4 Preview'
  SourceCommit=if($env:GITHUB_SHA){$env:GITHUB_SHA}else{'unavailable'}
  BuildId=if($env:GITHUB_RUN_ID){$env:GITHUB_RUN_ID}else{'local'}
  BuildAttempt=if($env:GITHUB_RUN_ATTEMPT){$env:GITHUB_RUN_ATTEMPT}else{'1'}

@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = '0.11.0.3'
+$version = '0.11.0.4'
 
 $buildInfo = [ordered]@{ Schema=1; AppVersion=$version; ProductVersion='unknown'; SourceCommit='unavailable'; BuildId='unavailable'; BuildAttempt=''; BuiltUtc=''; Components=@{} }
 $buildInfoPath = Join-Path $base 'BuildInfo.json'

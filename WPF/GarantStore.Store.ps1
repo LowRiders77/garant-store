@@ -108,6 +108,11 @@ function Invoke-GSStorePackagePipeline {
             break
         } catch {
             $failureMessage = [string]$_.Exception.Message
+            if($failureMessage -match '^GSERR:StoreDeploymentAccessDenied:'){
+                Write-GSStoreDenialEvidence -ProductId $Id -Since $started
+                if(-not $AllowServiceChanges){Ensure-GSStoreServicePrerequisites -DeploymentDeniedAfterEntitlement -Since $started}
+                throw
+            }
             if($failureMessage -match '^GSERR:StoreServiceDisabled:' -and -not $AllowServiceChanges){
                 Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled -Since $started
                 throw

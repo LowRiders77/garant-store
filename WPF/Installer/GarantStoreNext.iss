@@ -1,5 +1,5 @@
 ﻿#define ProductName "Garant Store Next"
-#define ProductVersion "0.11.0.3 Preview"
+#define ProductVersion "0.11.0.4 Preview"
 
 [Setup]
 AppId={{8F2F7DC0-F113-4B09-8855-390F301E7A34}
@@ -17,9 +17,9 @@ UninstallDisplayIcon={app}\Assets\GarantStoreMark.ico
 SetupIconFile=..\Assets\GarantStoreMark.ico
 OutputDir=..\dist
 OutputBaseFilename=GarantStore-Setup
-VersionInfoVersion=0.11.0.3
+VersionInfoVersion=0.11.0.4
 VersionInfoProductName={#ProductName}
-VersionInfoProductVersion=0.11.0.3
+VersionInfoProductVersion=0.11.0.4
 VersionInfoCompany=Ибрагим Сугаипов
 Compression=lzma2/ultra64
 SolidCompression=yes

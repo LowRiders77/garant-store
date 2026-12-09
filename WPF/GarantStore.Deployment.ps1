@@ -109,8 +109,25 @@ function Get-GSStorePolicySnapshot {
     return [pscustomobject]$result
 }
 
+function Write-GSStoreDenialEvidence {
+    param([string]$ProductId,[datetime]$Since)
+    $until=Get-Date
+    foreach($channel in @('Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-Store/Operational','Microsoft-Windows-DeliveryOptimization/Operational','Microsoft-Windows-WindowsUpdateClient/Operational')){
+        try {
+            $events=@(Get-WinEvent -FilterHashtable @{LogName=$channel;StartTime=$Since;EndTime=$until;Level=@(1,2,3)} -MaxEvents 12 -ErrorAction Stop)
+            foreach($event in $events){
+                # Never persist raw event XML, paths, account names or URLs.
+                $xml=$event.ToXml()
+                $codes=@([regex]::Matches($xml,'(?i)0x[0-9a-f]{8}\b')|ForEach-Object{$_.Value}|Select-Object -Unique)
+                $productMatch=$xml.IndexOf($ProductId,[StringComparison]::OrdinalIgnoreCase) -ge 0
+                Write-GSLog -Message ("Store event: channel=$channel; id="+$event.Id+'; time='+$event.TimeCreated.ToString('o')+'; productMatch='+$productMatch+'; codes='+($codes -join ',')) -Level 'WARN'
+            }
+        } catch {Write-GSLog -Message ("Store events unavailable or empty: "+$channel) -Level 'INFO'}
+    }
+}
+
 function Ensure-GSStoreServicePrerequisites {
-    param([bool]$AllowServiceChanges=$false,[switch]$DeploymentReportedDisabled,[datetime]$Since=(Get-Date))
+    param([bool]$AllowServiceChanges=$false,[switch]$DeploymentReportedDisabled,[switch]$DeploymentDeniedAfterEntitlement,[datetime]$Since=(Get-Date))
     $before=@(Get-GSStoreServiceSnapshot)
     $policies=Get-GSStorePolicySnapshot
     Write-GSLog -Message ('Store services before='+($before|ConvertTo-Json -Compress)+'; serviceConsent='+$AllowServiceChanges) -Level 'INFO'
@@ -119,16 +136,22 @@ function Ensure-GSStoreServicePrerequisites {
     }
     # Store and SCM handle trigger-start services. Reach the real deployment
     # before asking to change machine configuration on a disabled-service error.
-    if(-not $DeploymentReportedDisabled){return}
+    if(-not ($DeploymentReportedDisabled -or $DeploymentDeniedAfterEntitlement)){return}
+    $disabled=@($before|Where-Object{$_.StartMode -eq 'Disabled'}|ForEach-Object{$_.Name})
+    if($DeploymentDeniedAfterEntitlement){
+        # A denial is not proof that SCM caused the failure. Offer one optional
+        # download-service repair only when this machine has disabled dependencies.
+        $disabled=@($disabled|Where-Object{$_ -in @('DoSvc','wuauserv')})
+        if(-not $disabled.Count){return}
+    }
     if([int]$policies.DisableWindowsUpdateAccess -eq 1 -or [int]$policies.DoNotConnectToWindowsUpdateInternetLocations -eq 1 -or [int]$policies.SetDisableUXWUAccess -eq 1){
         throw (New-GSClassifiedException -Code 'StorePolicyBlocked' -Message ('Service repair restricted by policy: '+($policies|ConvertTo-Json -Compress)))
     }
-    $disabled=@($before|Where-Object{$_.StartMode -eq 'Disabled'}|ForEach-Object{$_.Name})
     if($AllowServiceChanges){
         $disabled=@($disabled|Where-Object{$_ -in $script:GSApprovedStoreServices})
         if(-not $disabled.Count){return}
     }
-    if($disabled.Count -gt 1){
+    if($disabled.Count -gt 1 -and -not $AllowServiceChanges -and -not $DeploymentDeniedAfterEntitlement){
         # A Win32 1058 HRESULT has no service identity. Use the SCM event's
         # service display name and numeric error from the same attempt.
         $events=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';Id=7000;StartTime=$Since} -MaxEvents 24 -ErrorAction SilentlyContinue)
@@ -147,7 +170,8 @@ function Ensure-GSStoreServicePrerequisites {
         throw (New-GSClassifiedException -Code 'StoreServiceDisabled' -Message 'Deployment returned ERROR_SERVICE_DISABLED. No disabled Store service identified in snapshot.')
     }
     if(-not $AllowServiceChanges){
-        throw (New-GSClassifiedException -Code 'StoreServiceConsentRequired' -Message ($disabled -join ', '))
+        $code=if($DeploymentDeniedAfterEntitlement){'StoreDownloadRepairConsentRequired'}else{'StoreServiceConsentRequired'}
+        throw (New-GSClassifiedException -Code $code -Message ($disabled -join ', '))
     }
     if($script:GSApprovedStoreServices -notcontains $disabled[0]){
         throw (New-GSClassifiedException -Code 'StoreServiceRepairFailed' -Message ('Service selection changed: '+$disabled[0]))

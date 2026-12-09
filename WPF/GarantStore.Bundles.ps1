@@ -165,7 +165,7 @@ function Invoke-GSBundleInstall {
         Installed = @($all | Where-Object { $_.Outcome -in @('InstalledVerified','UpdateVerified') }).Count
         AlreadyPresent = @($all | Where-Object { $_.Outcome -in @('AlreadyCurrent','StoreUpdateUnknown') }).Count
         Failed = $failed.Count
-        NeedsServiceConsent = @($failed | Where-Object { $_.ErrorCode -eq 'StoreServiceConsentRequired' } | ForEach-Object { $_.Id })
-        ServiceNames = @($failed | Where-Object { $_.ErrorCode -eq 'StoreServiceConsentRequired' } | ForEach-Object { $_.ServiceName } | Select-Object -Unique)
+        NeedsServiceConsent = @($failed | Where-Object { $_.ErrorCode -in @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired') } | ForEach-Object { $_.Id })
+        ServiceNames = @($failed | Where-Object { $_.ErrorCode -in @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired') } | ForEach-Object { $_.ServiceName -split ', *' } | Select-Object -Unique)
     }
 }

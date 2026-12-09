@@ -71,17 +71,18 @@ function Get-GSExactPackageState {
 }
 function Invoke-GSWingetPackageAction {
  $script:actions++
+ if($script:denial){throw (New-GSClassifiedException -Code $script:denial -Message '0x80070005')}
  if($script:return1058){throw (New-GSClassifiedException -Code StoreServiceDisabled -Message '1058')}
  [pscustomobject]@{ElapsedSeconds=1;Telemetry=$null}
 }
 function Invoke-GSElevatedServiceHelper {
  param([string[]]$Names)
- if(($Names -join ',') -ne 'wuauserv'){throw 'Unexpected service change'}
+ if(($Names -join ',') -ne $script:expectedServices){throw ('Unexpected services: '+($Names -join ','))}
  $script:repairs++
- $script:serviceRows[0].StartMode='Manual'
+ foreach($r in $script:serviceRows){if($r.Name -in $Names){$r.StartMode='Manual'}}
  [pscustomobject]@{Changed=$Names;Errors=@()}
 }
-$script:actions=0;$script:repairs=0;$script:return1058=$false
+$script:denial='';$script:expectedServices='wuauserv';$script:actions=0;$script:repairs=0;$script:return1058=$false
 $arguments=@{Name='WhatsApp';Id='9NKSQGP7F2NH';AgreementConsent=$true}
 foreach($mode in @('Auto','Manual','Disabled')){
  $script:serviceRows[0].StartMode=$mode
@@ -95,3 +96,39 @@ $script:GSApprovedStoreServices=@('wuauserv');$script:return1058=$false
 $outcome=Invoke-GSStorePackagePipeline @arguments -AllowServiceChanges $true
 if($outcome.Outcome -ne 'InstalledVerified' -or $script:repairs -ne 1 -or $script:actions -ne 5){throw 'Consented retry did not confirm the selected application'}
 Write-Host 'Store service pipeline fixtures passed: native install, disabled service, consent, targeted repair and registration.'
+
+# TANSHI: Store acquired entitlement, deployment returned 0x80070005.
+$script:denial='StoreDeploymentAccessDenied'
+$script:serviceRows[0].StartMode='Disabled'
+$script:serviceRows[5].StartMode='Disabled'
+$script:serviceRows[1].StartMode='Auto'
+$script:serviceRows[1].State='Running'
+$script:eventLog=@()
+function Write-GSLog {param($Message,$Level) $script:eventLog+=@($Message)}
+function Get-WinEvent {
+ [pscustomobject]@{Id=12;TimeCreated=Get-Date}|Add-Member -MemberType ScriptMethod -Name ToXml -Value {'<Event>9NKSQGP7F2NH confidential-account 0x80070005</Event>'} -PassThru
+}
+try{Invoke-GSStorePackagePipeline @arguments;throw 'Unexpected success'}catch{
+ if($_.Exception.Message -ne 'GSERR:StoreDownloadRepairConsentRequired:wuauserv, DoSvc'){throw}
+}
+if($script:repairs -ne 1 -or $script:actions -ne 6){throw 'Service changes or repeated deployment before consent'}
+if(($script:eventLog -join ' ') -match 'confidential-account' -or -not ($script:eventLog -like '*productMatch=True*0x80070005*')){throw 'Event summary lost correlation or disclosed raw event data'}
+$script:storePolicies.DisableWindowsUpdateAccess=1
+Assert-StoreError 'StorePolicyBlocked' {Invoke-GSStorePackagePipeline @arguments}
+$script:storePolicies.DisableWindowsUpdateAccess=$null
+$script:denial='StoreAccessDenied'
+Assert-StoreError 'StoreAccessDenied' {Invoke-GSStorePackagePipeline @arguments}
+$script:denial='StoreEntitlementAndDeploymentFailed'
+Assert-StoreError 'StoreEntitlementAndDeploymentFailed' {Invoke-GSStorePackagePipeline @arguments}
+$script:denial='StoreDeploymentAccessDenied'
+$script:GSApprovedStoreServices=@('wuauserv','DoSvc')
+$script:expectedServices='wuauserv,DoSvc'
+$script:serviceRows[2].StartMode='Disabled'
+Assert-StoreError 'StoreDeploymentAccessDenied' {Invoke-GSStorePackagePipeline @arguments -AllowServiceChanges $true}
+if($script:repairs -ne 2 -or $script:serviceRows[2].StartMode -ne 'Disabled'){throw 'Repeat denial triggered more repairs or changed another service'}
+Assert-StoreError 'StoreDeploymentAccessDenied' {Invoke-GSStorePackagePipeline @arguments}
+$script:denial=''
+$script:serviceRows[0].StartMode='Disabled';$script:serviceRows[5].StartMode='Disabled'
+$installed=Invoke-GSStorePackagePipeline @arguments -AllowServiceChanges $true
+if($installed.Outcome -ne 'InstalledVerified' -or $script:repairs -ne 3){throw 'Repaired pipeline never reached registration verification'}
+Write-Host 'TANSHI regression passed: classified error, named consent, policy, verified retry, repeated denial, redacted event evidence.'

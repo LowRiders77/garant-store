@@ -353,6 +353,9 @@ function ConvertFrom-GSException {
             $status = 'NeedsRepair'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luR2V0INC40LvQuCBBcHAgSW5zdGFsbGVyINC/0L7QstGA0LXQttC00ZHQvS4g0J3QsNC20LzQuNGC0LUgwqvQktC+0YHRgdGC0LDQvdC+0LLQuNGC0YwgV2luR2V0wrsu'))
         }
+        'StoreDownloadRepairConsentRequired' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J/QvtGB0LvQtSDQv9C+0LvRg9GH0LXQvdC40Y8g0LvQuNGG0LXQvdC30LjQuCBTdG9yZSDQvtGC0LrQsNC30LDQuyDQsiDRg9GB0YLQsNC90L7QstC60LUgKDB4ODAwNzAwMDUpLiDQndCwINC60L7QvNC/0YzRjtGC0LXRgNC1INC+0YLQutC70Y7Rh9C10L3RiyDRgdC70YPQttCx0Ysg0LfQsNCz0YDRg9C30LrQuC4='))
+        }
         'StoreServiceConsentRequired' {
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0JTQu9GPINGD0YHRgtCw0L3QvtCy0LrQuCDQuNC3IE1pY3Jvc29mdCBTdG9yZSDQvdGD0LbQvdC+INCy0YDQtdC80LXQvdC90L4g0LfQsNC/0YPRgdGC0LjRgtGMINGB0LjRgdGC0LXQvNC90YvQtSDRgdC70YPQttCx0YsgV2luZG93cy4gR2FyYW50IFN0b3JlINC90LjRh9C10LPQviDQvdC1INC80LXQvdGP0Lsg4oCUINC/0L7QtNGC0LLQtdGA0LTQuNGC0LUg0YDQsNC30YDQtdGI0LXQvdC40LUg0LIg0YHQu9C10LTRg9GO0YnQtdC8INC+0LrQvdC1Lg=='))
         }

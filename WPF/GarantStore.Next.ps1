@@ -41,7 +41,7 @@ function Write-GSUiFailure {
  } catch { }
 }
 
-$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.3';SourceCommit='unavailable';BuildId='unavailable'}
+$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.4';SourceCommit='unavailable';BuildId='unavailable'}
 $buildInfoPath=Join-Path $root 'BuildInfo.json'
 if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -LiteralPath $buildInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{Write-GSUiFailure -Component 'BuildInfo.Load' -Exception $_.Exception}}
 [xml]$xaml=@'
@@ -508,7 +508,7 @@ function Get-GSRetryRequest($Operation,$Result){
   'storeverify'{if([string]$Result.Status -eq 'StorePresenceUnconfirmed'){return (@{}+$Operation.Request)}}
   'bundle'{
    $data=Get-GSUiObjectValue $Result 'Data' $null
-   $failed=@(@(Get-GSUiObjectValue $data 'Items' @())|Where-Object{$_ -and [string]$_.Outcome -notin @('InstalledVerified','UpdateVerified','AlreadyCurrent','StoreUpdateUnknown') -and [string]$_.ErrorCode -notin @('StoreServiceConsentRequired','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed')}|ForEach-Object{[string]$_.Id})
+   $failed=@(@(Get-GSUiObjectValue $data 'Items' @())|Where-Object{$_ -and [string]$_.Outcome -notin @('InstalledVerified','UpdateVerified','AlreadyCurrent','StoreUpdateUnknown') -and [string]$_.ErrorCode -notin @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed')}|ForEach-Object{[string]$_.Id})
    if($failed.Count){$items=@(@($Operation.Request.Items)|Where-Object{$failed -contains [string]$_.Id});if($items.Count){$retry=@{}+$Operation.Request;$retry.Items=$items;return $retry}}
    elseif($code -eq 'NetworkFailure'){return (@{}+$Operation.Request)}
   }
@@ -807,6 +807,14 @@ function Update-GSBundleStates($States){
  }
  Update-GSBundleSummary
 }
+function Get-GSStoreHandoff([string]$ProductId){
+ if($ProductId -eq '9NKSQGP7F2NH'){
+  return [pscustomobject]@{Uri='https://get.microsoft.com/installer/download/9NKSQGP7F2NH';Label='Скачать официальный установщик WhatsApp'}
+ }
+ if($ProductId -match '^[A-Za-z0-9]{12}$'){
+  return [pscustomobject]@{Uri=('ms-windows-store://pdp/?ProductId='+$ProductId);Label='Открыть карточку в Microsoft Store'}
+ }
+}
 function Show-GSBundleOutcome($Data){
  if($null -eq $Data){return}
  foreach($outcome in @($Data.Items)){
@@ -819,11 +827,12 @@ function Show-GSBundleOutcome($Data){
    default{
     $reason=if([string]$outcome.ErrorCode -eq 'StoreServiceConsentRequired'){'нужно разрешить службы Microsoft Store'}else{[string]$outcome.Message}
     Set-GSBundleRowState $row ('Не установлено: '+$reason) '#E58A7A' $true $true
-    if([string]$outcome.ErrorCode -in @('StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed') -and $row.Item.Source -eq 'msstore' -and $row.Item.Id -match '^[A-Za-z0-9]{12}$'){
+    if([string]$outcome.ErrorCode -in @('StoreDownloadRepairConsentRequired','StoreServiceRepairFailed','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed') -and $row.Item.Source -eq 'msstore' -and $row.Item.Id -match '^[A-Za-z0-9]{12}$'){
      $row.CheckBox.IsChecked=$false
      $link=New-Object Windows.Controls.Button
-     $link.Content=('Открыть в Microsoft Store: '+$row.Item.Name)
-     $link.Tag='ms-windows-store://pdp/?ProductId='+$row.Item.Id
+     $handoff=Get-GSStoreHandoff $row.Item.Id
+     $link.Content=$handoff.Label
+     $link.Tag=$handoff.Uri
      $link.HorizontalAlignment='Left'
      $link.Add_Click({param($sender,$eventArgs) try{Start-Process -FilePath ([string]$sender.Tag) -ErrorAction Stop}catch{[void][Windows.MessageBox]::Show($_.Exception.Message,'Microsoft Store')}})
      $row.StoreLink=$link
@@ -862,7 +871,7 @@ function Complete-GSBundleOperation($Operation,$Result){
  $consentIds=@(@(Get-GSUiObjectValue $data 'NeedsServiceConsent' @())|Where-Object{$_})
  if($consentIds.Count -and -not [bool]$Operation.Request.AllowServiceChanges){
   $serviceNames=@(Get-GSUiObjectValue $data 'ServiceNames' @())
-  $prompt='Для установки выбранных приложений Microsoft Store требуется временно изменить тип запуска: '+($serviceNames -join ', ')+'. Разрешить изменение с правами администратора на время установки?'
+  $prompt='Microsoft Store вернул ошибку. Отключены службы: '+($serviceNames -join ', ')+'. Разрешить временно перевести их в ручной режим для одной повторной попытки?'
   $retryItems=@(Get-GSBundleRequestItems -OnlyIds $consentIds)
   $retry={
    try{
@@ -929,7 +938,7 @@ $tick.Add_Tick({
    $resultStatus=[string](Get-GSUiObjectValue $v 'Status' '')
    $resultMessage=[string](Get-GSUiObjectValue $v 'Message' 'Операция завершилась без подробного сообщения.')
    if($o.Action -eq 'search' -and -not $o.AgreementConsent -and $resultErrorCode -eq 'SourceAgreementsRequired'){$agreementRetry=$true;$Status.Text='Требуется согласие';$Detail.Text='WinGet запросил согласие с условиями источника перед продолжением поиска.'}
-   if($o.Action -eq 'install' -and $resultErrorCode -eq 'StoreServiceConsentRequired' -and -not $o.Request.AllowServiceChanges){$serviceConsentRetry=$true}
+   if($o.Action -eq 'install' -and $resultErrorCode -in @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired') -and -not $o.Request.AllowServiceChanges){$serviceConsentRetry=$true}
    if($o.Action -in @('install','bundle') -and ($resultStatus -eq 'NeedsPreparation' -or $resultErrorCode -eq 'NeedsPreparation')){$prepareRetry=$true}
    $resultRows=Get-GSUiObjectValue $v 'Results' $null
    if($o.Action -eq 'search' -and $null -ne $resultRows){Load-Results $resultRows}
@@ -1040,28 +1049,37 @@ $tick.Add_Tick({
   [void]$win.Dispatcher.BeginInvoke([Action]$reportAction,[Windows.Threading.DispatcherPriority]::Background)
  }
  if($o.Action -eq 'install' -and $o.Source -eq 'msstore' -and $resultErrorCode -in @('StoreServiceDisabled','StoreServiceRepairFailed','StoreAccessDenied','StoreDeploymentAccessDenied','StoreEntitlementAndDeploymentFailed') -and [string]$o.Request.Id -match '^[A-Za-z0-9]{12}$'){
-  $storeUri='ms-windows-store://pdp/?ProductId='+$o.Request.Id
+  $handoff=Get-GSStoreHandoff $o.Request.Id
   $verifyRequest=@{Action='storeverify';Id=$o.Request.Id;Name=$o.Request.Name;Source='msstore';AgreementConsent=$o.AgreementConsent}
   $offer=${function:Set-GSRetryOffer}
   $fallback={
-   $open=[Windows.MessageBox]::Show($win,$resultMessage+"`n`nОткрыть официальную карточку приложения в Microsoft Store?",'Microsoft Store',[Windows.MessageBoxButton]::YesNo)
+   $open=[Windows.MessageBox]::Show($win,$resultMessage+"`n`n"+$handoff.Label+'?','Microsoft Store',[Windows.MessageBoxButton]::YesNo)
    if($open -eq [Windows.MessageBoxResult]::Yes){
-    try{Start-Process -FilePath $storeUri -ErrorAction Stop;& $offer $verifyRequest $false}catch{[void][Windows.MessageBox]::Show($win,$_.Exception.Message,'Microsoft Store')}
+    try{Start-Process -FilePath $handoff.Uri -ErrorAction Stop;& $offer $verifyRequest $false}catch{[void][Windows.MessageBox]::Show($win,$_.Exception.Message,'Microsoft Store')}
    }
   }.GetNewClosure()
   [void]$win.Dispatcher.BeginInvoke([Action]$fallback,[Windows.Threading.DispatcherPriority]::Background)
  }
  if($serviceConsentRetry){
   $retryRequest=@{}+$o.Request
-  $retryRequest.ApprovedStoreServices=@([string](Get-GSUiObjectValue $v 'TechnicalMessage' ''))
+  $retryRequest.ApprovedStoreServices=@(([string](Get-GSUiObjectValue $v 'TechnicalMessage' '')) -split ', *')
   $serviceMessage=[string](Get-GSUiObjectValue $v 'Message' 'Системные службы должны быть запущены для Microsoft Store.')
-  $prompt='Для установки этого приложения необходим временный запуск системных служб.'+"`n`n"+
-   $serviceMessage+' '+($retryRequest.ApprovedStoreServices -join ', ')+"`n`n"+
-   'Garant Store не изменял службы. Разрешить изменить только перечисленные службы и повторить установку? Windows запросит права администратора. Исходные настройки служб будут восстановлены автоматически после завершения или остановки операции. Политики Windows не обходятся; при установленном запрете операция будет остановлена.'
+  $prompt=$serviceMessage+"`n"+($retryRequest.ApprovedStoreServices -join ', ')+"`n`n"+'Разрешить временно перевести эти службы в ручной режим и повторить установку один раз? После попытки Garant Store восстановит изменённые типы запуска.'
+  $handoff=$null
+  if($o.Request.Id -eq '9NKSQGP7F2NH'){
+   $handoff=Get-GSStoreHandoff $o.Request.Id
+   $prompt+="`n`nДа: повторить установку. Нет: скачать официальный установщик WhatsApp у Microsoft без изменения служб. Отмена: закончить."
+   $verifyRequest=@{Action='storeverify';Id=$o.Request.Id;Name=$o.Request.Name;Source='msstore';AgreementConsent=$o.AgreementConsent}
+   $offer=${function:Set-GSRetryOffer}
+  }
   $retryAction={
    try{
     $choice=[Windows.MessageBox]::Show($win,$prompt,'Требуются службы Microsoft Store',[Windows.MessageBoxButton]::YesNoCancel,[Windows.MessageBoxImage]::Warning)
     if($choice -eq [Windows.MessageBoxResult]::Yes){$retryRequest.AllowServiceChanges=$true;Run-Core $retryRequest}
+    elseif($choice -eq [Windows.MessageBoxResult]::No -and $handoff){
+     Start-Process -FilePath $handoff.Uri -ErrorAction Stop
+     & $offer $verifyRequest $false
+    }
     else{Set-GSUiControlText 'Status' 'Установка отменена';Set-GSUiControlText 'Detail' 'Системные службы не изменялись.'}
    }catch{Write-GSUiFailure -Component 'Store.ServiceConsentRetry' -Exception $_.Exception -OperationId $o.Id;Set-GSUiControlText 'Status' 'Не удалось повторить установку';Set-GSUiControlText 'Detail' $_.Exception.Message}
   }.GetNewClosure()
