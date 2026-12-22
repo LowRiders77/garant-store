@@ -1,4 +1,4 @@
-﻿# Field failures from the 10 Nov 2026 diagnostics:
+﻿# Regression scenarios using synthetic fixtures:
 #  - Store download cut off (0x80d03805) and SSL/WinHTTP errors were shown as
 #    "WinGet error" / "package not found" with no way to continue;
 #  - WinGet listed "Windows Desktop Runtime 8.0.33" under the WebView2 ID, so a
@@ -52,7 +52,7 @@ $script:webviewPv=''
 $script:appx=$null
 $script:wingetCalls=0
 function Get-ItemProperty { [CmdletBinding()]param([string]$LiteralPath,[string]$Name) if($LiteralPath -like '*WOW6432Node*F3017226*' -and $script:webviewPv){return [pscustomobject]@{pv=$script:webviewPv}}; throw 'absent' }
-function Get-AppxPackage { [CmdletBinding()]param([string]$Name) if($Name -eq '5319275A.WhatsAppDesktop' -and $script:appx){return [pscustomobject]@{Name=$Name;Version=$script:appx}}; return $null }
+function Get-AppxPackage { [CmdletBinding()]param([string]$Name) if($Name -eq '5319275A.WhatsAppDesktop' -and $script:appx){return [pscustomobject]@{Name=$Name;Version=$script:appx;PackageFamilyName='5319275A.WhatsAppDesktop_cv1g1gvanyjgm';IsResourcePackage=$false;Status='Ok'}}; return $null }
 function Get-GSExactPackageStateFromWinget { param([string]$Id,[string]$Source,[bool]$AcceptAgreements) $script:wingetCalls++
  # What WinGet really returned for WebView2: the .NET Desktop Runtime row.
  if($Id -eq 'Microsoft.EdgeWebView2Runtime'){return [pscustomobject]@{Status='UpdateAvailable';InstalledVersion='8.0.33.36622';AvailableVersion='157.0.4341.42';StateOrigin='exact-winget-list'}}
@@ -92,11 +92,11 @@ Assert-Equal 'verified through Appx' 'appx-package' $store.After.StateOrigin
 function Get-GSDoctorData { [pscustomobject]@{Ok=$true} }
 function Write-GSDoctorLog { param($Doctor) }
 function Get-GSAppActivationDiagnostics { @() }
-function Get-GSSummaryRaw { [pscustomobject]@{Manufacturer='ASUSTeK COMPUTER INC.';Model='Vivobook Go E1504FA_E1504FA';Version='';Board='';ComputerName='X';PcSystemType=2;CpuName='';Cores=0;Threads=0;Gpus=@();MemoryModules=@();Disks=@();Panels=@();Battery=[pscustomobject]@{Present=$false;DesignCapacity=0;FullChargeCapacity=0;CycleCount=0;ChargePercent=-1}} }
+function Get-GSSummaryRaw { [pscustomobject]@{Manufacturer='ASUSTeK Test Vendor';Model='Fixture LAB01_LAB01';Version='';Board='';ComputerName='';PcSystemType=2;CpuName='';Cores=0;Threads=0;Gpus=@();MemoryModules=@();Disks=@();Panels=@();Battery=[pscustomobject]@{Present=$false;DesignCapacity=0;FullChargeCapacity=0;CycleCount=0;ChargePercent=-1}} }
 $diag=New-GSDiagnosticsArchive -Version '0.0.0-test'
 try{
  $name=[IO.Path]::GetFileName($diag.Path)
- if($name -notmatch '^Garant-Diagnostics - ASUS Vivobook Go E1504FA - \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.zip$'){throw ('diagnostics name: '+$name)}
+ if($name -notmatch '^Garant-Diagnostics - ASUS Fixture LAB01 - \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.zip$'){throw ('diagnostics name: '+$name)}
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  $zip=[IO.Compression.ZipFile]::OpenRead($diag.Path)
  try{

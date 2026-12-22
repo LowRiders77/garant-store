@@ -2,6 +2,16 @@
 # Windows PowerShell 5.1 compatible. ASCII-only source.
 
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'GarantStore.StorePackage.ps1')
+
+function Invoke-GSWhatsAppStoreRoute($Before,[bool]$AgreementConsent) {
+    $result = Invoke-GSWhatsAppPackage -Id '9NKSQGP7F2NH' -AgreementConsent $AgreementConsent
+    $after = [pscustomobject]@{Status='Installed';InstalledVersion=$result.NewVersion;AvailableVersion='';StateOrigin='appx-package'}
+    if ($Before.Status -eq 'UpdateAvailable' -and !(Test-GSUpgradeResult $Before $after)) {
+        throw (New-GSClassifiedException -Code StoreVersionUnconfirmed -Message 'Store target was not reached.')
+    }
+    return [pscustomobject]@{Outcome=$result.Status;Before=$Before;After=$after;Command='download+AppX';Attempts=1;ServiceRepair=$null}
+}
 
 function Ensure-GSAgreementCapabilities {
     param([Parameter(Mandatory=$true)][ValidateSet('install','upgrade')][string]$Command)
@@ -57,6 +67,9 @@ function Invoke-GSStorePackagePipeline {
         }
     }
 
+    if ($before.Status -eq 'StoreUpdateUnknown' -and $Id -eq '9NKSQGP7F2NH') {
+        return Invoke-GSWhatsAppStoreRoute $before $AgreementConsent
+    }
     if ($before.Status -eq 'StoreUpdateUnknown') {
         return [pscustomobject]@{
             Outcome = 'StoreUpdateUnknown'
@@ -110,6 +123,16 @@ function Invoke-GSStorePackagePipeline {
             $failureMessage = [string]$_.Exception.Message
             if($failureMessage -match '^GSERR:StoreDeploymentAccessDenied:'){
                 Write-GSStoreDenialEvidence -ProductId $Id -Since $started
+                if ($Id -eq '9NKSQGP7F2NH' -and !$AllowServiceChanges) {
+                    try {
+                        return Invoke-GSWhatsAppStoreRoute $before $AgreementConsent
+                    } catch {
+                        $reason = ConvertFrom-GSException -Exception $_.Exception
+                        Write-GSLog -Message ('Store package alternative: '+$reason.Code) -Level WARN
+                        # Preserve the existing optional service repair if download is unavailable.
+                        if ($reason.Code -notin @('StoreDownloadUnavailable','WingetError','NetworkFailure')) { throw }
+                    }
+                }
                 if(-not $AllowServiceChanges){Ensure-GSStoreServicePrerequisites -DeploymentDeniedAfterEntitlement -Since $started}
                 throw
             }
@@ -164,7 +187,7 @@ function Invoke-GSStorePackagePipeline {
     # printed "installed" while the package was not listed yet (field: WhatsApp).
     # Re-check for up to ~90 s before calling it a failure.
     $deadline = (Get-Date).AddSeconds(90)
-    while ($after.Status -in @('NotInstalled','Unknown') -and (Get-Date) -lt $deadline) {
+    while (($after.Status -in @('NotInstalled','Unknown') -or ($command -eq 'upgrade' -and !(Test-GSUpgradeResult $before $after))) -and (Get-Date) -lt $deadline) {
         Write-GSProgress -Stage 'Verifying' -Indeterminate $true -Detail 'StoreRegistration'
         Start-Sleep -Seconds 6
         Clear-GSInventoryCache
@@ -176,6 +199,9 @@ function Invoke-GSStorePackagePipeline {
         throw (New-GSClassifiedException -Code 'DeploymentFailure' -Message 'Microsoft Store action returned, but exact post-verification did not detect the selected product.')
     }
 
+    if ($command -eq 'upgrade' -and !(Test-GSUpgradeResult $before $after)) {
+        throw (New-GSClassifiedException -Code StoreVersionUnconfirmed -Message ('Store version before='+$before.InstalledVersion+'; after='+$after.InstalledVersion+'; expected='+$before.AvailableVersion))
+    }
     if($after.PSObject.Properties['StateOrigin']){Write-GSLog -Message ('Post-verification method='+$after.StateOrigin+'; id='+$Id) -Level 'INFO'}
     $outcome = if ($command -eq 'upgrade') {
         'UpdateVerified'

@@ -78,6 +78,9 @@ function Invoke-GSPackageInstall {
     Clear-GSInventoryCache
     $after = Get-GSExactPackageState -Id $Id -Source $Source -AcceptAgreements $true -PresenceOnly
 
+    if ($command -eq 'upgrade' -and !(Test-GSUpgradeResult $before $after)) {
+        throw (New-GSClassifiedException -Code StoreVersionUnconfirmed -Message ('WinGet version before='+$before.InstalledVersion+'; after='+$after.InstalledVersion+'; expected='+$before.AvailableVersion))
+    }
     if ($after.Status -eq 'NotInstalled' -or $after.Status -eq 'Unknown' -or $after.Status -eq 'UpdateAvailable') {
         throw (New-GSClassifiedException -Code 'DeploymentFailure' -Message 'Post-action verification failed for the selected package.')
     }

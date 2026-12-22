@@ -60,6 +60,7 @@ Write-Host 'Store service policy and explicit-consent gate passed.'
 # and installed-package queries are fixtures here.
 . (Join-Path $project 'GarantStore.Store.ps1')
 function Confirm-GSWingetPackage {}
+function Test-GSWingetOption { return $false }
 function Clear-GSInventoryCache {}
 function Ensure-GSAgreementCapabilities {}
 function Get-GSProcessIntegrity { 'fixture' }

@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = '0.11.0.4'
+$version = '0.11.0.5'
 
 $buildInfo = [ordered]@{ Schema=1; AppVersion=$version; ProductVersion='unknown'; SourceCommit='unavailable'; BuildId='unavailable'; BuildAttempt=''; BuiltUtc=''; Components=@{} }
 $buildInfoPath = Join-Path $base 'BuildInfo.json'
@@ -96,6 +96,13 @@ $resultSource = ''
 
 try {
     switch ([string]$request.Action) {
+        'storepackage' {
+            $resultPackageId = [string]$request.Id
+            $resultSource = [string]$request.Source
+            if ($resultSource -ne 'msstore' -or $request.AgreementConsent -isnot [bool] -or !$request.AgreementConsent) { throw 'Invalid Store request.' }
+            $result = Invoke-GSWhatsAppPackage -Id $resultPackageId -AgreementConsent $true
+            $finalResult = New-GSResult -Success $true -Status $result.Status -PackageId $resultPackageId -Source $resultSource -OldVersion $result.OldVersion -NewVersion $result.NewVersion
+        }
         'storeverify' {
             $id=[string]$request.Id
             if($request.Source -ne 'msstore' -or $id -notmatch '^[A-Za-z0-9]{12}$'){throw 'Invalid Store product ID'}
@@ -103,6 +110,12 @@ try {
             $state=Get-GSExactPackageState -Id $id -Source 'msstore' -AcceptAgreements ([bool]$request.AcceptAgreements) -PresenceOnly
             $present=$state.Status -in @('Installed','StoreUpdateUnknown','UpdateAvailable')
             $status=if($present){'InstalledVerified'}else{'StorePresenceUnconfirmed'}
+            if ($present -and $request.PSObject.Properties['PreviousVersion'] -and $request.PreviousVersion) {
+                if ((Compare-GSVersionValues -Installed $request.PreviousVersion -Available $state.InstalledVersion) -ne 'AvailableNewer') {
+                    throw (New-GSClassifiedException -Code StoreVersionUnconfirmed -Message 'The previous package is still registered.')
+                }
+                $status='UpdateVerified'
+            }
             $finalResult=New-GSResult -Success $present -Status $status -PackageId $id -Source 'msstore' -NewVersion ([string]$state.InstalledVersion) -TechnicalMessage ([string]$state.Status)
         }
         'doctor' {

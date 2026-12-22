@@ -41,6 +41,19 @@ function Compare-GSVersionValues {
     }
 }
 
+function Test-GSUpgradeResult($Before,$After) {
+    if ($After.Status -notin @('Installed','StoreUpdateUnknown')) { return $false }
+    $previous = [string]$Before.InstalledVersion
+    $current = [string]$After.InstalledVersion
+    $target = [string]$Before.AvailableVersion
+    $change = Compare-GSVersionValues -Installed $previous -Available $current
+    if ($change -in @('Same','InstalledNewer') -or !$current -or $current -eq 'Unknown') { return $false }
+    if ($target -and $target -ne 'Unknown') {
+        return (Compare-GSVersionValues -Installed $current -Available $target) -in @('Same','InstalledNewer')
+    }
+    return $change -eq 'AvailableNewer'
+}
+
 function New-GSInventorySnapshot {
     param(
         [Parameter(Mandatory=$true)][AllowEmptyCollection()][object[]]$Items,
@@ -299,7 +312,11 @@ function Get-GSKnownPackagePresence {
     if ($kind -like 'Appx:*') {
         $name = $kind.Substring(5)
         $package = $null
-        try { $package = @(Get-AppxPackage -Name $name -ErrorAction Stop | Sort-Object Version -Descending) | Select-Object -First 1 } catch { return $null }
+        if ($key -eq '9nksqgp7f2nh') {
+            $package = Get-GSWhatsAppRegistration
+        } else {
+            try { $package = @(Get-AppxPackage -Name $name -ErrorAction Stop | Sort-Object Version -Descending) | Select-Object -First 1 } catch { return $null }
+        }
         return [pscustomobject]@{ Installed = ($null -ne $package); Version = $(if ($package) { [string]$package.Version } else { '' }); Origin = 'appx-package' }
     }
     return $null
@@ -311,8 +328,10 @@ function Resolve-GSKnownPresenceState {
     if (-not [bool]$Known.Installed) {
         return [pscustomobject]@{ Status = 'NotInstalled'; InstalledVersion = ''; AvailableVersion = $AvailableVersion; StateOrigin = [string]$Known.Origin + '-absent' }
     }
+    $comparison = Compare-GSVersionValues -Installed ([string]$Known.Version) -Available $AvailableVersion
     $status = 'Installed'
-    if (-not [string]::IsNullOrWhiteSpace($AvailableVersion) -and (Compare-GSVersionValues -Installed ([string]$Known.Version) -Available $AvailableVersion) -eq 'AvailableNewer') {
+    if ($Known.Origin -eq 'appx-package' -and $comparison -eq 'Unknown') { $status = 'StoreUpdateUnknown' }
+    if ($comparison -eq 'AvailableNewer') {
         $status = 'UpdateAvailable'
     }
     return [pscustomobject]@{ Status = $status; InstalledVersion = [string]$Known.Version; AvailableVersion = $(if ($status -eq 'UpdateAvailable') { $AvailableVersion } else { '' }); StateOrigin = [string]$Known.Origin }
@@ -328,13 +347,17 @@ function Get-GSExactPackageState {
         [switch]$PresenceOnly
     )
     $known = $null
-    try { $known = Get-GSKnownPackagePresence -Id $Id } catch { $known = $null }
+    try { $known = Get-GSKnownPackagePresence -Id $Id } catch {
+        if ($Id -eq '9NKSQGP7F2NH') { throw (New-GSClassifiedException -Code StoreRegistrationInvalid -Message 'AppX registration check failed.') }
+        $known = $null
+    }
     if ($null -ne $known) {
         $listed = $null
         # Absence is authoritative and cheap; WinGet is asked only for the available version.
         if ([bool]$known.Installed -and -not $PresenceOnly) { try { $listed = Get-GSExactPackageStateFromWinget -Id $Id -Source $Source -AcceptAgreements $AcceptAgreements } catch { $listed = $null } }
         $available = if ($null -ne $listed) { [string]$listed.AvailableVersion } else { '' }
         $resolved = Resolve-GSKnownPresenceState -Known $known -AvailableVersion $available
+        if ($PresenceOnly -and $resolved.Status -eq 'StoreUpdateUnknown') { $resolved.Status = 'Installed' }
         Write-GSLog -Message ('Known-package state for ' + $Id + ': ' + $resolved.Status + ' ' + $resolved.InstalledVersion + ' via ' + $resolved.StateOrigin + '; winget said ' + $(if ($listed) { [string]$listed.Status + ' ' + [string]$listed.InstalledVersion } else { 'n/a' })) -Level 'INFO'
         return $resolved
     }
@@ -591,7 +614,7 @@ function Add-GSPackageStates {
         $known = $null
         try { $known = Get-GSKnownPackagePresence -Id ([string]$row.Id) } catch { $known = $null }
         if ($null -ne $known) {
-            $availableForKnown = if ([string]$resolvedState.AvailableVersion) { [string]$resolvedState.AvailableVersion } else { [string]$row.Version }
+            $availableForKnown = if ($row.Source -eq 'msstore' -or [string]$resolvedState.AvailableVersion) { [string]$resolvedState.AvailableVersion } else { [string]$row.Version }
             $resolvedState = Resolve-GSKnownPresenceState -Known $known -AvailableVersion $availableForKnown
         }
 

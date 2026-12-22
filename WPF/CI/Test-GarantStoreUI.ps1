@@ -540,6 +540,19 @@ try {
    $main=Wait-Idle
    $watch.Stop();$e=Get-SearchEvidence $main
    $metrics.Add([pscustomobject]@{Check='live-ui-search';Source=$(if($source){$source}else{'aggregate'});Rows=$e.Rows;CountText=$e.CountText;ElapsedMs=$watch.ElapsedMilliseconds})
+   if($source -eq 'msstore'){
+    $null=Select-PackageItem '9NKSQGP7F2NH'
+    $packageButton=Find-ByAutomationId (Get-MainWindow) 'StorePackage'
+    Press-Button $packageButton
+    $dialog=Get-Dialog 5
+    if(!$dialog -or $dialog.Current.Name -ne 'Garant Store'){throw 'WhatsApp package confirmation did not open'}
+    $decline=Find-Button $dialog 'No'
+    if(!$decline){$decline=Find-Button $dialog ([regex]::Unescape('\u041d\u0435\u0442'))}
+    Invoke-Element $decline
+    $main=Wait-Idle 10
+    if(!(Find-ByAutomationId $main 'StorePackage').Current.IsEnabled){throw 'Declining package download left the UI disabled'}
+    $metrics.Add([pscustomobject]@{Check='whatsapp-package-dialog-decline';Source='msstore'})
+   }
   }
   '^consent-(accept|decline|cancel)$' {
    Start-Search $main 'WhatsApp' 'msstore';$action=$Matches[1]

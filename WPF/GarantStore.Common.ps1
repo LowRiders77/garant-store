@@ -353,6 +353,21 @@ function ConvertFrom-GSException {
             $status = 'NeedsRepair'
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luR2V0INC40LvQuCBBcHAgSW5zdGFsbGVyINC/0L7QstGA0LXQttC00ZHQvS4g0J3QsNC20LzQuNGC0LUgwqvQktC+0YHRgdGC0LDQvdC+0LLQuNGC0YwgV2luR2V0wrsu'))
         }
+        'StoreRegistrationInvalid' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luZG93cyDQvdC1INC/0L7QtNGC0LLQtdGA0LTQuNC70LAg0YHQvtGB0YLQvtGP0L3QuNC1INC/0LDQutC10YLQsCBXaGF0c0FwcC4g0J/RgNC+0LLQtdGA0YzRgtC1INGA0LXQs9C40YHRgtGA0LDRhtC40Y4g0L/RgNC40LvQvtC20LXQvdC40Y8g0LTQu9GPINGC0LXQutGD0YnQtdCz0L4g0L/QvtC70YzQt9C+0LLQsNGC0LXQu9GPLg=='))
+        }
+        'StoreDownloadUnavailable' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luR2V0INC90LUg0L/RgNC10LTQvtGB0YLQsNCy0LjQuyDRgdC+0LLQvNC10YHRgtC40LzRi9C5INC/0LDQutC10YIgV2hhdHNBcHAuINCf0YDQvtCy0LXRgNGM0YLQtSDQvtCx0L3QvtCy0LvQtdC90LjRjyDRg9GB0YLQsNC90L7QstGJ0LjQutCwINC/0YDQuNC70L7QttC10L3QuNC5INC40LvQuCDQuNGB0L/QvtC70YzQt9GD0LnRgtC1INC+0YTQuNGG0LjQsNC70YzQvdGL0Lkg0YPRgdGC0LDQvdC+0LLRidC40Lou'))
+        }
+        'StorePackageFailure' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('V2luZG93cyDQvtGC0LrQu9C+0L3QuNC70LAg0YPRgdGC0LDQvdC+0LLQutGDINC/0LDQutC10YLQsC4g0JrQvtC0INC+0YjQuNCx0LrQuCBBcHBYINC30LDQv9C40YHQsNC9INCyINC20YPRgNC90LDQuy4='))
+        }
+        'StoreAppInUse' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0JfQsNC60YDQvtC50YLQtSBXaGF0c0FwcCwg0LLQutC70Y7Rh9Cw0Y8g0LfQvdCw0YfQvtC6INCyINC+0LHQu9Cw0YHRgtC4INGD0LLQtdC00L7QvNC70LXQvdC40LksINC4INC/0L7QstGC0L7RgNC40YLQtSDQvtCx0L3QvtCy0LvQtdC90LjQtS4='))
+        }
+        'StoreVersionUnconfirmed' {
+            $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J7QsdC90L7QstC70LXQvdC40LUg0L3QtSDQv9C+0LTRgtCy0LXRgNC20LTQtdC90L4uINCf0L7RgdC70LUg0YPRgdGC0LDQvdC+0LLQutC4IFdpbmRvd3Mg0L3QtSDQv9C+0LrQsNC30LDQu9CwINC+0LbQuNC00LDQtdC80YPRjiDQstC10YDRgdC40Y4u'))
+        }
         'StoreDownloadRepairConsentRequired' {
             $userMessage = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J/QvtGB0LvQtSDQv9C+0LvRg9GH0LXQvdC40Y8g0LvQuNGG0LXQvdC30LjQuCBTdG9yZSDQvtGC0LrQsNC30LDQuyDQsiDRg9GB0YLQsNC90L7QstC60LUgKDB4ODAwNzAwMDUpLiDQndCwINC60L7QvNC/0YzRjtGC0LXRgNC1INC+0YLQutC70Y7Rh9C10L3RiyDRgdC70YPQttCx0Ysg0LfQsNCz0YDRg9C30LrQuC4='))
         }

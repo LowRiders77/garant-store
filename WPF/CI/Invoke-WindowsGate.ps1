@@ -36,8 +36,8 @@ foreach($file in $componentFiles){
 }
 $buildInfo=[ordered]@{
  Schema=1
- AppVersion='0.11.0.4'
- ProductVersion='0.11.0.4 Preview'
+ AppVersion='0.11.0.5'
+ ProductVersion='0.11.0.5 Preview'
  SourceCommit=if($env:GITHUB_SHA){$env:GITHUB_SHA}else{'unavailable'}
  BuildId=if($env:GITHUB_RUN_ID){$env:GITHUB_RUN_ID}else{'local'}
  BuildAttempt=if($env:GITHUB_RUN_ATTEMPT){$env:GITHUB_RUN_ATTEMPT}else{'1'}
@@ -87,6 +87,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $project 'Assets\GarantStoreMark.ico'
 if(-not (Test-Path -LiteralPath (Join-Path $project 'GarantStore.Launcher.vbs'))){throw 'Hidden launcher is missing'}
 & (Join-Path $PSScriptRoot 'Test-MicrosoftStoreState.ps1')
 & (Join-Path $PSScriptRoot 'Test-StoreServiceConsent.ps1')
+& (Join-Path $PSScriptRoot 'Test-StorePackage.ps1')
 & (Join-Path $PSScriptRoot 'Test-ServiceHelper.ps1')
 & (Join-Path $PSScriptRoot 'Test-WhatsAppClient.ps1') -EvidencePath (Join-Path $evidence 'whatsapp-client.json') -DisposableClient:($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
 & (Join-Path $PSScriptRoot 'Test-UiLogTail.ps1')

@@ -36,7 +36,7 @@ try{
  if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw ('Invalid official WhatsApp bootstrapper signature: '+$signature.Status)}
  $record.BootstrapperSHA256=(Get-FileHash $file -Algorithm SHA256).Hash
  Write-Host ('Microsoft bootstrapper Authenticode passed; SHA256='+$record.BootstrapperSHA256)
- if($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000){$record.Evidence='A Windows 11 client with Microsoft Store is required';return}
+ if($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 18362){$record.Evidence='A Windows 10/11 client with Microsoft Store is required';return}
  if(-not $DisposableClient){$record.Evidence='Client is not designated for disposable installations';return}
  if(Get-AppxPackage -Name '5319275A.WhatsAppDesktop'){$record.Evidence='WhatsApp was already registered before installation';return}
  $record.Services=@(Get-Service wuauserv,BITS,InstallService,ClipSVC,AppXSvc,DoSvc|Select-Object Name,@{n='State';e={[string]$_.Status}},@{n='StartType';e={[string]$_.StartType}})

@@ -49,7 +49,7 @@ foreach($scenario in $expected){
 $lines.Add('')
 if($records.ContainsKey('whatsapp-client')){
  $wa=$records['whatsapp-client']
- $lines.Add(('WhatsApp on a Windows 11 client: '+$wa.Result.ToUpperInvariant()+'. '+$wa.Evidence+'. Host: '+$wa.OS))
+ $lines.Add(('WhatsApp on a Windows 10/11 client: '+$wa.Result.ToUpperInvariant()+'. '+$wa.Evidence+'. Host: '+$wa.OS))
  $lines.Add('')
 }
 $lines.Add('## Measured UI and operation metrics')
