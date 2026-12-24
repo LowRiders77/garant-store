@@ -1,4 +1,4 @@
-# Microsoft Store packages downloaded by WinGet, installed for the current user.
+﻿# Microsoft Store packages downloaded by WinGet, installed for the current user.
 # Keep the allow-list narrow. A display name is not a package identity.
 function Get-GSStorePublisherId([string]$Publisher) {
     $sha = [Security.Cryptography.SHA256]::Create()
