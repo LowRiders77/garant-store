@@ -67,9 +67,15 @@ Assert-Equal 'slot A' 'DIMM 1 · канал A' $dimm[0].'Слот'
 Assert-Equal 'slot B' 'DIMM 1 · канал B' $dimm[1].'Слот'
 if($null -ne $dimm[0].'Производитель'){throw 'Placeholder "Unknown" must not be shown as a manufacturer'}
 Assert-Equal 'part number' 'KF432C16BB/8' $dimm[1].'Маркировка'
-$svc=@(Get-GSReadableServiceRows @([pscustomobject]@{name='wuauserv';status='Stopped'},[pscustomobject]@{name='AppXSvc';status='Running'}))
-Assert-Equal 'service stopped' 'не запущена (запускается по требованию)' $svc[0].'Центр обновления Windows'
-Assert-Equal 'service running' 'работает' $svc[0].'Развёртывание приложений (AppX)'
+$svc=@(Get-GSReadableServiceRows @([pscustomobject]@{name='wuauserv';status='Stopped';startType='Disabled'},[pscustomobject]@{name='AppXSvc';status='Running';startType='Manual'}))
+Assert-Equal 'service stopped' 'Состояние: остановлена · Тип запуска: отключена' $svc[0].'Центр обновления Windows'
+Assert-Equal 'service running' 'Состояние: работает · Тип запуска: вручную' $svc[0].'Развёртывание приложений (AppX)'
+$panel=[pscustomobject]@{Vendor='BOE';Name='';PanelText='BOE CQ';ProductCode='';Internal=$true;Width=1920;Height=1200;Refresh=60;DiagonalInches=16}
+Assert-Equal 'Honor panel' 'BOE CQ' (Get-GSPanelIdentity $panel)
+if((Format-GSDisplay @($panel)) -notlike '*, BOE CQ'){throw 'Inconsistent summary panel'}
+$igpu=@(Get-GSReadableDetailRows 'graphics' @([pscustomobject]@{Name='AMD Radeon Graphics';VideoMemoryBytes=512MB;VideoMemoryAtLeast=$false}))
+Assert-Equal 'dedicated' '512 МБ' $igpu[0].'Выделенная видеопамять'
+if(-not $igpu[0].'Общая память'){throw 'iGPU shared memory missing'}
 # Full export: HTML and TXT readable, JSON raw.
 $details=[pscustomobject]@{operatingSystem=@();processors=@();motherboard=@();firmware=@();memoryModules=@([pscustomobject]@{DeviceLocator='DIMM 0';Capacity=8589934592;ConfiguredClockSpeed=2666;Speed=2666;SMBIOSMemoryType=26;FormFactor=12;Manufacturer='Samsung'});physicalDisks=@();volumes=@();graphics=@();monitors=@();network=@([pscustomobject]@{Name='WAN Miniport (IP)';Manufacturer='Microsoft';AdapterType='';NetConnectionStatus=$null;Speed=9223372036854775807;PhysicalAdapter=$false});audio=@();peripheral=@()}
 $profile=[pscustomobject]@{capturedUtc='2026-11-20T10:00:00Z';services=@([pscustomobject]@{name='wuauserv';status='Stopped'});manufacturer='LENOVO';model='81W8';boardManufacturer='LENOVO';boardModel='LNVNB161216';processor='Intel Core i5-1035G1';memoryBytes=8589934592;summaryError='';edition='Windows 11 Pro';displayVersion='24H2';build='26100';installedDriverCount=120;problemDeviceCount=1;details=$details;summary=$null}

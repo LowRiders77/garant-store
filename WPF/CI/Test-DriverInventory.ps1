@@ -68,6 +68,8 @@ try{
   @(
    [pscustomobject]@{Name='Uninstalled test device';PNPDeviceID='TEST\MISSING';HardwareID=@('PCI\VEN_1234&DEV_0001');ConfigManagerErrorCode=28;PNPClass='System'}
    [pscustomobject]@{Name='Faulted test device';PNPDeviceID='TEST\ISSUE';HardwareID=@('PCI\VEN_1234&DEV_0002');ConfigManagerErrorCode=10;PNPClass='System'}
+   [pscustomobject]@{Name='NVIDIA GeForce RTX 5070';PNPDeviceID='PCI\VEN_10DE&DEV_2F04';HardwareID=@('PCI\VEN_10DE&DEV_2F04');ConfigManagerErrorCode=0;PNPClass='Display'}
+   [pscustomobject]@{Name='GoodixTouchDriver Device';PNPDeviceID='ACPI\GDIX1002';HardwareID=@('ACPI\GDIX1002');ConfigManagerErrorCode=0;PNPClass='HIDClass'}
    [pscustomobject]@{Name='Microsoft Basic Display Adapter';PNPDeviceID='TEST\BASICGPU';HardwareID=@('PCI\VEN_1234&DEV_0003');ConfigManagerErrorCode=0;PNPClass='Display'}
    [pscustomobject]@{Name='Healthy test device';PNPDeviceID='TEST\HEALTHY';HardwareID=@('PCI\VEN_1234&DEV_0004');ConfigManagerErrorCode=0;PNPClass='System'}
   )

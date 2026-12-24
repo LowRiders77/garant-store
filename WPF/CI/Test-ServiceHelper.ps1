@@ -14,8 +14,8 @@ function Reset-FakeServices([hashtable]$Rows){
  foreach($name in $Rows.Keys){$script:fakeServices[$name]=[pscustomobject]@{Name=$name;State=$Rows[$name][0];StartMode=$Rows[$name][1]}}
  $script:mutations.Clear()
 }
-function Get-GSHelperServiceRows{return @($script:GSHelperServices|ForEach-Object{$script:fakeServices[$_]})}
-function Set-Service{param([string]$Name,[string]$StartupType,$ErrorAction)
+function Get-GSHelperServiceRows{return @($script:GSHelperServices|Where-Object{$script:fakeServices.ContainsKey($_)}|ForEach-Object{$script:fakeServices[$_]})}
+function Set-GSHelperStartup{param([string]$Name,[string]$StartupType)
  $mode=switch($StartupType){'Automatic'{'Auto'}default{$StartupType}}
  $script:fakeServices[$Name].StartMode=$mode;$script:mutations.Add('set:'+$Name+':'+$mode)}
 function Start-Service{param([string]$Name,$ErrorAction)
@@ -31,7 +31,7 @@ try{
  Reset-FakeServices @{wuauserv=@('Stopped','Disabled');BITS=@('Stopped','Manual');InstallService=@('Stopped','Manual');ClipSVC=@('Stopped','Manual');AppXSvc=@('Running','Manual')}
  $enable=Enable-GSHelperServices -BaselineFile $baseline
  if(-not (Test-Path -LiteralPath $baseline)){throw 'Baseline was not recorded before changing a disabled service'}
- if($script:fakeServices.wuauserv.StartMode -ne 'Manual' -or $script:fakeServices.wuauserv.State -ne 'Running'){throw 'Disabled wuauserv was not enabled and started'}
+ if($script:fakeServices.wuauserv.StartMode -ne 'Manual' -or $script:fakeServices.wuauserv.State -ne 'Stopped'){throw 'Disabled wuauserv was not enabled for trigger start'}
  if(@($enable.Changed) -notcontains 'wuauserv:Disabled->Manual'){throw 'Enable result does not report the startup type change'}
  if($script:mutations -contains 'start:AppXSvc'){throw 'An already running service was started again'}
 
@@ -86,10 +86,11 @@ try{
  }
  function Invoke-GSElevatedServiceHelper{$script:helperCalls++;return [pscustomobject]@{Ok=$true;Changed=@('wuauserv:Disabled->Manual','wuauserv:Started');Errors=@();PreviouslyRestored=@()}}
  $script:mutations.Clear()
+ $script:GSApprovedStoreServices=@('wuauserv')
  $consentRefused=$false
- try{$null=Ensure-GSStoreServicePrerequisites}catch{if($_.Exception.Message -match '^GSERR:StoreServiceConsentRequired:'){$consentRefused=$true}else{throw}}
+ try{$null=Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled}catch{if($_.Exception.Message -match '^GSERR:StoreServiceConsentRequired:'){$consentRefused=$true}else{throw}}
  if(-not $consentRefused -or $script:helperCalls -ne 0){throw 'Helper was invoked without explicit consent'}
- $prepared=Ensure-GSStoreServicePrerequisites -AllowServiceChanges:$true
+ $prepared=Ensure-GSStoreServicePrerequisites -DeploymentReportedDisabled -AllowServiceChanges:$true
  if($script:helperCalls -ne 1){throw 'Core did not delegate the consented change to the elevated helper'}
  if($script:mutations.Count -ne 0){throw 'Core changed services in-process instead of through the helper'}
  if(@($prepared.Changed) -notcontains 'wuauserv:Disabled->Manual'){throw 'Helper outcome was not reported by Core'}

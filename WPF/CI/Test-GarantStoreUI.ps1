@@ -357,6 +357,11 @@ function Run-WinGet([string[]]$Arguments) {
 }
 try {
  $main=Wait-MainWindow
+ if($Scenario -eq 'lifecycle'){
+  $info=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $InstallRoot 'BuildInfo.json')|ConvertFrom-Json
+  $sidebar=Find-ByAutomationId $main 'SidebarBuild'
+  if(-not $sidebar -or $sidebar.Current.Name -notlike ('*'+$info.AppVersion+'*'+$info.BuildId+'*'+$info.SourceCommit.Substring(0,7)+'*')){throw 'Sidebar build identity does not match the installed manifest'}
+ }
  switch -Regex ($Scenario) {
   '^webview2-(install|installed)$' {
    # Must run on a disposable, genuinely WebView2-free Windows instance.
@@ -535,6 +540,19 @@ try {
    $main=Wait-Idle
    $watch.Stop();$e=Get-SearchEvidence $main
    $metrics.Add([pscustomobject]@{Check='live-ui-search';Source=$(if($source){$source}else{'aggregate'});Rows=$e.Rows;CountText=$e.CountText;ElapsedMs=$watch.ElapsedMilliseconds})
+   if($source -eq 'msstore'){
+    $null=Select-PackageItem '9NKSQGP7F2NH'
+    $packageButton=Find-ByAutomationId (Get-MainWindow) 'StorePackage'
+    Press-Button $packageButton
+    $dialog=Get-Dialog 5
+    if(!$dialog -or $dialog.Current.Name -ne 'Garant Store'){throw 'WhatsApp package confirmation did not open'}
+    $decline=Find-Button $dialog 'No'
+    if(!$decline){$decline=Find-Button $dialog ([regex]::Unescape('\u041d\u0435\u0442'))}
+    Invoke-Element $decline
+    $main=Wait-Idle 10
+    if(!(Find-ByAutomationId $main 'StorePackage').Current.IsEnabled){throw 'Declining package download left the UI disabled'}
+    $metrics.Add([pscustomobject]@{Check='whatsapp-package-dialog-decline';Source='msstore'})
+   }
   }
   '^consent-(accept|decline|cancel)$' {
    Start-Search $main 'WhatsApp' 'msstore';$action=$Matches[1]

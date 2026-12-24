@@ -14,14 +14,18 @@
 [CmdletBinding()]
 param(
     [int]$CorePid = 0,
-    [string]$ReadyFile = '',
-    [string]$BaselineFile = '',
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$ReplyKey,
+    [string]$ServiceList,
     [int]$MaxWaitSeconds = 14400
 )
 
-$script:GSHelperServices = @('wuauserv','BITS','InstallService','ClipSVC','AppXSvc')
-$script:GSHelperStartServices = @('wuauserv','BITS','InstallService','ClipSVC','AppXSvc')
+$script:GSHelperServices = @('wuauserv','BITS','InstallService','ClipSVC','AppXSvc','DoSvc')
 
+function Set-GSHelperStartup([string]$Name,[ValidateSet('Manual','Disabled')][string]$StartupType){
+    $mode=if($StartupType -eq 'Manual'){'demand'}else{'disabled'}
+    $null=& (Join-Path $env:SystemRoot 'System32\sc.exe') config $Name start= $mode
+    if($LASTEXITCODE -ne 0){throw ('SCM SERVICE_CHANGE_CONFIG '+$Name+' Win32='+$LASTEXITCODE)}
+}
 function Get-GSHelperServiceRows {
     $rows = @()
     foreach ($name in $script:GSHelperServices) {
@@ -66,9 +70,12 @@ function Restore-GSHelperBaseline {
     foreach ($entry in @($baseline.Changed)) {
         $name = [string]$entry.Name
         $startupType = ConvertTo-GSHelperStartupType ([string]$entry.StartMode)
-        if (-not $startupType -or -not $current.ContainsKey($name)) { continue }
-        if ([string]$current[$name].StartMode -eq [string]$entry.StartMode) { continue }
-        Set-Service -Name $name -StartupType $startupType -ErrorAction Stop
+        if ($startupType -ne 'Disabled' -or -not $current.ContainsKey($name)) { continue }
+        if ($current[$name].StartMode -eq 'Unavailable' -or -not $current[$name].StartMode) { throw ('Restore snapshot unavailable for '+$name) }
+        if ($current[$name].StartMode -ne 'Manual') { continue }
+        Set-GSHelperStartup $name $startupType
+        $verified=@(Get-GSHelperServiceRows|Where-Object{$_.Name -eq $name -and $_.StartMode -eq $startupType})
+        if(-not $verified.Count){throw ('Restore was not confirmed for '+$name)}
         $restored += ($name + ':' + [string]$current[$name].StartMode + '->' + [string]$entry.StartMode)
     }
     Remove-Item -LiteralPath $BaselineFile -Force -ErrorAction SilentlyContinue
@@ -78,13 +85,13 @@ function Restore-GSHelperBaseline {
 function Enable-GSHelperServices {
     # Records the baseline before the first change, so a crash after any
     # mutation can still be undone by the next helper run.
-    param([Parameter(Mandatory=$true)][string]$BaselineFile)
+    param([Parameter(Mandatory=$true)][string]$BaselineFile,[string[]]$Names=$script:GSHelperServices)
     $before = @(Get-GSHelperServiceRows)
-    $disabled = @($before | Where-Object { [string]$_.StartMode -eq 'Disabled' })
+    $disabled = @($before | Where-Object { $_.StartMode -eq 'Disabled' -and $_.Name -in $Names })
     $record = [ordered]@{
         Schema = 1
         Created = (Get-Date).ToString('o')
-        Changed = @($disabled | ForEach-Object { [pscustomobject]@{ Name=[string]$_.Name; StartMode=[string]$_.StartMode } })
+        Changed = @($disabled | ForEach-Object { [pscustomobject]@{ Name=[string]$_.Name; StartMode=[string]$_.StartMode; State=[string]$_.State } })
     }
     if ($disabled.Count -gt 0) { Write-GSHelperJson -Path $BaselineFile -Value $record }
 
@@ -92,23 +99,13 @@ function Enable-GSHelperServices {
     $errors = @()
     foreach ($row in $disabled) {
         try {
-            Set-Service -Name ([string]$row.Name) -StartupType Manual -ErrorAction Stop
+            Set-GSHelperStartup ([string]$row.Name) Manual
             $changed += ([string]$row.Name + ':Disabled->Manual')
         } catch {
             $errors += ([string]$row.Name + ': cannot change startup type: ' + $_.Exception.Message)
         }
     }
-    foreach ($row in @(Get-GSHelperServiceRows)) {
-        if ($script:GSHelperStartServices -notcontains [string]$row.Name) { continue }
-        if ([string]$row.State -eq 'Running' -or [string]$row.State -eq 'Unavailable' -or [string]$row.StartMode -eq 'Disabled') { continue }
-        try {
-            Start-Service -Name ([string]$row.Name) -ErrorAction Stop
-            $changed += ([string]$row.Name + ':Started')
-        } catch {
-            # ClipSVC and AppXSvc are trigger-start services and may refuse a manual start.
-            $errors += ([string]$row.Name + ': cannot start: ' + $_.Exception.Message)
-        }
-    }
+    # Let SCM start trigger services for the actual deployment.
     return [pscustomobject]@{ Changed=@($changed); Errors=@($errors); BaselineRecorded=($disabled.Count -gt 0) }
 }
 
@@ -120,27 +117,47 @@ function Wait-GSHelperCoreExit {
 }
 
 if ($CorePid -gt 0) {
-    $ErrorActionPreference = 'Stop'
-    $outcome = [ordered]@{ Ok=$false; Changed=@(); Errors=@(); PreviouslyRestored=@(); Error='' }
-    try {
-        if ([string]::IsNullOrWhiteSpace($BaselineFile)) {
-            . (Join-Path $PSScriptRoot 'DriverEngine\SecureRoot.ps1')
-            $secureRoot = Initialize-GSSecureDataRoot -Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'GarantStoreEngine')
-            $BaselineFile = Join-Path $secureRoot 'store-service-baseline.json'
+    $ErrorActionPreference='Stop'
+    if(-not $ReplyKey){throw 'Missing service transaction ID.'}
+    . (Join-Path $PSScriptRoot 'DriverEngine\SecureRoot.ps1')
+    $secureRoot=Initialize-GSSecureDataRoot -Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'GarantStoreEngine')
+    $readyFile=Join-Path $secureRoot ('store-reply-'+$ReplyKey+'.json')
+    $baselineFile=Join-Path $secureRoot 'store-service-baseline.json'
+    $auditFile=Join-Path $secureRoot 'store-service-last-restore.json'
+    $lock=$null
+    $outcome=[ordered]@{Ok=$false;Elevated=$false;Integrity='unknown';Changed=@();Errors=@();PreviouslyRestored=@();Error=''}
+    try{
+        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+        $outcome.Elevated=([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        . (Join-Path $PSScriptRoot 'GarantStore.Token.ps1')
+        $outcome.Integrity=Get-GSProcessIntegrity
+        if(-not $outcome.Elevated){throw 'Administrator token required'}
+        $names=@($ServiceList -split ',')
+        if(@($names|Where-Object{$_ -notin $script:GSHelperServices}).Count){throw 'Invalid Store service selection'}
+        $lock=[IO.File]::Open((Join-Path $secureRoot 'store-service.lock'),'OpenOrCreate','ReadWrite','None')
+        $outcome.PreviouslyRestored=@(Restore-GSHelperBaseline $baselineFile)
+        . (Join-Path $PSScriptRoot 'GarantStore.Deployment.ps1')
+        $policy=Get-GSStorePolicySnapshot
+        if(1 -in @($policy.RemoveWindowsStore,$policy.DisableWindowsUpdateAccess,$policy.DoNotConnectToWindowsUpdateInternetLocations,$policy.SetDisableUXWUAccess)){throw 'Administrative policy restricts service changes'}
+        if(Wait-GSHelperCoreExit $CorePid 1){throw 'Requesting process already exited'}
+        $outcome.Before=@(Get-GSHelperServiceRows)
+        $enable=Enable-GSHelperServices $baselineFile $names
+        $outcome.Changed=$enable.Changed
+        $outcome.Errors=$enable.Errors
+        $outcome.Ok=$true
+    }catch{$outcome.Error=$_.Exception.Message}
+    try{
+        Write-GSHelperJson $readyFile $outcome
+        if($outcome.Ok){[void](Wait-GSHelperCoreExit $CorePid $MaxWaitSeconds)}
+    }finally{
+        if($lock){
+            try{
+                $restored=@(Restore-GSHelperBaseline $baselineFile)
+                Write-GSHelperJson $auditFile @{Transaction=$ReplyKey;Restored=$restored;After=@(Get-GSHelperServiceRows);TimeUtc=[datetime]::UtcNow.ToString('o')}
+            }catch{Write-GSHelperJson $auditFile @{Transaction=$ReplyKey;RestoreError=$_.Exception.Message}}
+            finally{$lock.Dispose()}
         }
-        # A baseline left by a helper that was killed (power loss, reboot) is undone first.
-        $outcome.PreviouslyRestored = @(Restore-GSHelperBaseline -BaselineFile $BaselineFile)
-        $enable = Enable-GSHelperServices -BaselineFile $BaselineFile
-        $outcome.Changed = @($enable.Changed)
-        $outcome.Errors = @($enable.Errors)
-        $outcome.Ok = $true
-    } catch {
-        $outcome.Error = $_.Exception.Message
+        if($outcome.Ok){Remove-Item -LiteralPath $readyFile -ErrorAction SilentlyContinue}
     }
-    Write-GSHelperJson -Path $ReadyFile -Value $outcome
-    if ($outcome.Ok) {
-        [void](Wait-GSHelperCoreExit -ProcessId $CorePid -MaxWaitSeconds $MaxWaitSeconds)
-        try { [void](Restore-GSHelperBaseline -BaselineFile $BaselineFile) } catch {}
-    }
-    exit $(if ($outcome.Ok) { 0 } else { 1 })
+    exit $(if($outcome.Ok){0}else{1})
 }

@@ -292,13 +292,7 @@ function Invoke-GSSystemPreparation {
     } else {
         try { [void](Invoke-GSWinget -Arguments @('source','update','--disable-interactivity') -AllowNonZero -SuppressOutput -TimeoutSeconds 120) } catch {}
         $probe = Get-GSStoreSourceProbe -AcceptAgreements $AcceptStoreTerms
-        if ($probe.Status -eq 'CertificateError') {
-            $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-            if ($isAdmin) {
-                try { [void](Invoke-GSWinget -Arguments @('source','reset','--force','--disable-interactivity') -AllowNonZero -SuppressOutput -TimeoutSeconds 120) } catch {}
-                $probe = Get-GSStoreSourceProbe -AcceptAgreements $AcceptStoreTerms
-            }
-        }
+        # Preserve custom sources on TLS errors.
         switch ([string]$probe.Status) {
             'Ok' { Add-Step 'sources' $(if ($AcceptStoreTerms) { 'Done' } else { 'Ok' }) 'Microsoft Store source responds.' }
             'NeedsConsent' { Add-Step 'sources' 'Skipped' 'Microsoft Store terms were not accepted; the source will ask on first use.' }

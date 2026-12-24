@@ -78,6 +78,9 @@ function Invoke-GSPackageInstall {
     Clear-GSInventoryCache
     $after = Get-GSExactPackageState -Id $Id -Source $Source -AcceptAgreements $true -PresenceOnly
 
+    if ($command -eq 'upgrade' -and !(Test-GSUpgradeResult $before $after)) {
+        throw (New-GSClassifiedException -Code StoreVersionUnconfirmed -Message ('WinGet version before='+$before.InstalledVersion+'; after='+$after.InstalledVersion+'; expected='+$before.AvailableVersion))
+    }
     if ($after.Status -eq 'NotInstalled' -or $after.Status -eq 'Unknown' -or $after.Status -eq 'UpdateAvailable') {
         throw (New-GSClassifiedException -Code 'DeploymentFailure' -Message 'Post-action verification failed for the selected package.')
     }
@@ -151,7 +154,7 @@ function Invoke-GSBundleInstall {
         } catch {
             $classification = ConvertFrom-GSException -Exception $_.Exception
             Write-GSLog -Message ('Bundle item failed: ' + $item.Id + ' - ' + $classification.Code + ': ' + $classification.TechnicalMessage) -Level 'ERROR'
-            [void]$outcomes.Add([pscustomobject]@{ Name = $item.Name; Id = $item.Id; Source = $item.Source; Outcome = 'Failed'; ErrorCode = [string]$classification.Code; Message = [string]$classification.UserMessage; NewVersion = '' })
+            [void]$outcomes.Add([pscustomobject]@{ Name = $item.Name; Id = $item.Id; Source = $item.Source; Outcome = 'Failed'; ErrorCode = [string]$classification.Code; Message = [string]$classification.UserMessage; ServiceName = [string]$classification.TechnicalMessage; NewVersion = '' })
         } finally {
             # Store service changes made for this item are restored before the next one.
             try { Restore-GSStoreServiceStartupTypes } catch {}
@@ -165,6 +168,7 @@ function Invoke-GSBundleInstall {
         Installed = @($all | Where-Object { $_.Outcome -in @('InstalledVerified','UpdateVerified') }).Count
         AlreadyPresent = @($all | Where-Object { $_.Outcome -in @('AlreadyCurrent','StoreUpdateUnknown') }).Count
         Failed = $failed.Count
-        NeedsServiceConsent = @($failed | Where-Object { $_.ErrorCode -eq 'StoreServiceConsentRequired' } | ForEach-Object { $_.Id })
+        NeedsServiceConsent = @($failed | Where-Object { $_.ErrorCode -in @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired') } | ForEach-Object { $_.Id })
+        ServiceNames = @($failed | Where-Object { $_.ErrorCode -in @('StoreServiceConsentRequired','StoreDownloadRepairConsentRequired') } | ForEach-Object { $_.ServiceName -split ', *' } | Select-Object -Unique)
     }
 }

@@ -16,7 +16,10 @@ try {
    $row|Add-Member -NotePropertyName VideoMemorySource -NotePropertyValue $vram.Source -Force
   }
  }catch{}
- $services=@(foreach($name in @('wuauserv','BITS','AppXSvc','ClipSVC','InstallService')){try{$s=Get-Service $name -ErrorAction Stop;[pscustomobject]@{name=$name;status=[string]$s.Status}}catch{[pscustomobject]@{name=$name;status='Не определено'}}})
+ $services=@(foreach($name in @('wuauserv','BITS','AppXSvc','ClipSVC','InstallService')){
+  try{$s=Get-Service $name -ErrorAction Stop;[pscustomobject]@{name=$name;status=[string]$s.Status;startType=[string]$s.StartType}}
+  catch{[pscustomobject]@{name=$name;status='Не определено';startType=$null}}
+ })
  $problemCount=try{@(Get-CimInstance Win32_PnPEntity -OperationTimeoutSec 10 -ErrorAction Stop|Where-Object{$_.ConfigManagerErrorCode -ne 0}).Count}catch{$null}
  $driverCount=try{@(Get-CimInstance Win32_PnPSignedDriver -OperationTimeoutSec 10 -ErrorAction Stop).Count}catch{$null}
  $profile|Add-Member -NotePropertyName services -NotePropertyValue ($services)
@@ -35,7 +38,15 @@ try {
  }
  $profile|Add-Member -NotePropertyName history -NotePropertyValue ($history)
  # Plain-language first page: model, CPU, GPU, RAM, storage, panel, battery.
- try{$profile|Add-Member -NotePropertyName summary -NotePropertyValue (New-GSSystemSummary (Get-GSSummaryRaw))}catch{$profile|Add-Member -NotePropertyName summaryError -NotePropertyValue ($_.Exception.Message+' ['+[IO.Path]::GetFileName([string]$_.InvocationInfo.ScriptName)+':'+$_.InvocationInfo.ScriptLineNumber+']')}
+ try{
+  $raw=Get-GSSummaryRaw
+  $profile|Add-Member -NotePropertyName summary -NotePropertyValue (New-GSSystemSummary $raw)
+  if(@($raw.Panels).Count){
+   $profile.details.monitors=@(foreach($panel in $raw.Panels){
+    [pscustomobject]@{Name=(Get-GSPanelIdentity $panel);Manufacturer=(Get-GSPanelVendor $panel.Vendor)}
+   })
+  }
+ }catch{$profile|Add-Member -NotePropertyName summaryError -NotePropertyValue ($_.Exception.Message+' ['+[IO.Path]::GetFileName([string]$_.InvocationInfo.ScriptName)+':'+$_.InvocationInfo.ScriptLineNumber+']')}
  $profile|Add-Member -NotePropertyName collectionMs -NotePropertyValue ($watch.ElapsedMilliseconds)
  $json=$profile|ConvertTo-Json -Depth 9
  [IO.File]::WriteAllText($OutputPath,$json,[Text.UTF8Encoding]::new($false))
