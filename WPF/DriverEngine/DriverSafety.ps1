@@ -181,12 +181,19 @@ function Select-GSInfForDevice{
   param([Parameter(Mandatory=$true)]$Device,[object[]]$Models,[string]$PackageName='')
   $sourceMarkedForced=Test-GSDriverPackForcedLabel $PackageName
   $deviceIds=@(Get-GSDeviceMatchIds $Device)
+  $allDeviceIds=$deviceIds
   $deviceClass=if($Device.PSObject.Properties['category']){[string]$Device.category}else{''}
+  # An OEM audio or Radeon device with a subsystem ID cannot be serviced
+  # automatically by an INF listing only a different subsystem or base ID.
+  if(@($deviceIds|Where-Object{$_ -match '^(HDAUDIO|INTELAUDIO)\\.*&SUBSYS_'}).Count -or
+      ($deviceIds -match '^PCI\\VEN_1002&.*&SUBSYS_' -and (Test-GSAmdDisplay $Device))){
+    $deviceIds=@($deviceIds|Where-Object{$_ -match '&SUBSYS_'})
+  }
   $best=$null;$bestIndex=[int]::MaxValue;$classRejected=$false
   foreach($m in @($Models)){
     if($null -eq $m){continue}
     if($deviceClass -and $m.Class -and $deviceClass -ne $m.Class){
-      foreach($id in $deviceIds){if($m.Ids.Contains($id)){$classRejected=$true;break}}
+      foreach($id in $allDeviceIds){if($m.Ids.Contains($id)){$classRejected=$true;break}}
       continue
     }
     for($i=0;$i -lt $deviceIds.Count;$i++){
@@ -277,11 +284,20 @@ function Test-GSAudioDevice($Device){
   return (($ids -match '(?i)(INTELAUDIO|HDAUDIO)\\') -or ($category -in @('MEDIA','AudioEndpoint')))
 }
 
+function Get-GSBindingState($DeviceId,$Rows){
+ $items=@($Rows|Where-Object{$_ -and $_.instanceId -eq $DeviceId})
+ if(!$items.Count){return 'Absent'}
+ if(@($items|Where-Object{$_.kind -ne 'Inventory'}).Count){return 'Problem'}
+ $r=$items[0]
+ if($r.isSigned -and $r.infName -and $r.infName -notmatch '^(basicdisplay|display)\.inf$' -and $r.currentDriverVersion -and $r.driverProvider){return 'Bound'}
+ return 'Unconfirmed'
+}
+
 function Get-GSAudioHealth{
   # Snapshot of audio-related PnP devices and playback endpoints (Windows).
   $devices=@();$endpoints=@()
   try{$devices=@(Get-PnpDevice -PresentOnly -ErrorAction Stop|Where-Object{[string]$_.InstanceId -match '(?i)^(INTELAUDIO|HDAUDIO)\\' -or [string]$_.Class -eq 'MEDIA'})}catch{}
-  try{$endpoints=@(Get-PnpDevice -PresentOnly -Class AudioEndpoint -ErrorAction Stop)}catch{}
+  try{$endpoints=@(Get-PnpDevice -PresentOnly -Class AudioEndpoint -ErrorAction Stop|Where-Object{$_.InstanceId -like 'SWD\MMDEVAPI\{0.0.0.*'})}catch{}
   return [pscustomobject]@{
     Devices=@($devices|ForEach-Object{[pscustomobject]@{InstanceId=[string]$_.InstanceId;Name=[string]$_.FriendlyName;Status=[string]$_.Status;Problem=[string]$_.Problem}})
     Endpoints=@($endpoints|ForEach-Object{[pscustomobject]@{Name=[string]$_.FriendlyName;Status=[string]$_.Status}})

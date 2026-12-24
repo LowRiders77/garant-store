@@ -21,7 +21,7 @@ $rows=@([pscustomobject]@{instanceId='A';kind='Missing'},[pscustomobject]@{statu
 $remaining=@(Get-RemainingSelectedProblemDevices $rows @('A','B','C','D'))
 if($remaining.Count -ne 2 -or ($remaining.instanceId -join ',') -ne 'A,D'){throw ('Strict-mode remaining-device filter returned: '+(($remaining|ForEach-Object{$_.instanceId}) -join ','))}
 
-if((Get-GSWuaInstallOutcome 2 0) -ne 'Installed' -or (Get-GSWuaInstallOutcome 3 0) -ne 'Installed'){throw 'Succeeded WU results were not treated as installed'}
+if((Get-GSWuaInstallOutcome 2 0) -ne 'Installed' -or (Get-GSWuaInstallOutcome 3 0) -ne 'NeedsVerification'){throw 'WU success and partial results must be distinct'}
 if((Get-GSWuaInstallOutcome 4 -2147024637) -ne 'NotNeeded'){throw '0x80070103 (better driver already installed) was treated as a failure'}
 if((Get-GSWuaInstallOutcome 4 -2145124329) -ne 'Failed'){throw 'A real WU failure was hidden'}
 if((Format-GSHResult -2147024637) -ne '0x80070103'){throw ('HRESULT formatting is wrong: '+(Format-GSHResult -2147024637))}

@@ -41,7 +41,7 @@ function Write-GSUiFailure {
  } catch { }
 }
 
-$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.5';SourceCommit='unavailable';BuildId='unavailable'}
+$script:buildInfo=[pscustomobject]@{AppVersion='0.11.0.6';SourceCommit='unavailable';BuildId='unavailable'}
 $buildInfoPath=Join-Path $root 'BuildInfo.json'
 if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -LiteralPath $buildInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{Write-GSUiFailure -Component 'BuildInfo.Load' -Exception $_.Exception}}
 [xml]$xaml=@'
@@ -113,7 +113,7 @@ if(Test-Path -LiteralPath $buildInfoPath){try{$script:buildInfo=Get-Content -Lit
    <Grid x:Name="ResultsView" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <TextBlock x:Name="ResultCount" AutomationProperties.AutomationId="SearchResultCount" Text="Результаты поиска" Foreground="#ADB7AF" Margin="0,0,0,16" FontSize="12"/>
     <ListBox x:Name="Results" AutomationProperties.AutomationId="SearchResults" Grid.Row="1" Background="Transparent" BorderThickness="0" ItemTemplate="{StaticResource Application}" ItemsPanel="{StaticResource Wrap}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-    <DockPanel Grid.Row="2" Margin="0,14,0,0"><Button x:Name="Install" AutomationProperties.AutomationId="InstallSelected" Content="Установить выбранное" DockPanel.Dock="Right" Style="{StaticResource AccentButton}" IsEnabled="False"/><Button x:Name="StorePackage" Style="{StaticResource ButtonStyle}" AutomationProperties.AutomationId="StorePackage" Content="Пакет Microsoft" ToolTip="Скачать подписанный пакет WhatsApp через WinGet и установить средствами Windows" DockPanel.Dock="Right" Margin="0,0,8,0" Visibility="Collapsed"/><TextBlock TextWrapping="Wrap" x:Name="Selection" AutomationProperties.AutomationId="SelectionSummary" Text="Выберите приложение" VerticalAlignment="Center" Foreground="#ADB7AF" FontSize="12"/></DockPanel>
+    <DockPanel Grid.Row="2" Margin="0,14,0,0"><Button x:Name="Install" AutomationProperties.AutomationId="InstallSelected" Content="Установить выбранное" DockPanel.Dock="Right" Style="{StaticResource AccentButton}" IsEnabled="False"/><Button x:Name="LaunchCheck" AutomationProperties.AutomationId="LaunchCheck" Content="Проверить запуск" Visibility="Collapsed" DockPanel.Dock="Right" Style="{StaticResource ButtonStyle}" Margin="0,0,8,0"/><Button x:Name="StorePackage" Style="{StaticResource ButtonStyle}" AutomationProperties.AutomationId="StorePackage" Content="Пакет Microsoft" ToolTip="Скачать подписанный пакет WhatsApp через WinGet и установить средствами Windows" DockPanel.Dock="Right" Margin="0,0,8,0" Visibility="Collapsed"/><TextBlock TextWrapping="Wrap" x:Name="Selection" AutomationProperties.AutomationId="SelectionSummary" Text="Выберите приложение" VerticalAlignment="Center" Foreground="#ADB7AF" FontSize="12"/></DockPanel>
    </Grid>
    <Grid x:Name="BundlesView" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Grid.Row="0" Margin="0,0,0,14"><Button x:Name="BundleBack" AutomationProperties.AutomationId="BundleBack" DockPanel.Dock="Left" Content="← Наборы" Style="{StaticResource ButtonStyle}" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="Collapsed"/><StackPanel><TextBlock x:Name="BundleTitle" Text="Наборы программ" FontSize="18" FontWeight="Medium"/><TextBlock x:Name="BundleSubtitle" Text="" Foreground="#89938B" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel></DockPanel>
@@ -149,7 +149,7 @@ $script:uiDispatcher.add_UnhandledException({param($sender,$e)
  $e.Handled=$true
  try{$Status.Text='Ошибка интерфейса';$Detail.Text='Подробности записаны в диагностический журнал.'}catch{}
 })
-foreach($name in @('GoCatalog','GoBundles','BundlesView','BundleBack','BundleTitle','BundleSubtitle','BundleCards','BundleItems','BundleInstall','BundleToggle','BundleSummary','GoResults','GoLog','GoDrivers','GoComponents','GoSystem','Doctor','Repair','AboutButton','BrandMarkSmall','Stop','Heading','Query','Source','Search','CatalogView','ResultsView','LogView','Categories','Catalog','ResultCount','Results','Install','StorePackage','Selection','Log','Status','Detail','Progress','PrepBanner','PrepBannerText','PrepareButton','ActivityDot','RetryOperation','PrepareNav')) {
+foreach($name in @('GoCatalog','GoBundles','BundlesView','BundleBack','BundleTitle','BundleSubtitle','BundleCards','BundleItems','BundleInstall','BundleToggle','BundleSummary','GoResults','GoLog','GoDrivers','GoComponents','GoSystem','Doctor','Repair','AboutButton','BrandMarkSmall','Stop','Heading','Query','Source','Search','CatalogView','ResultsView','LogView','Categories','Catalog','ResultCount','Results','Install','LaunchCheck','StorePackage','Selection','Log','Status','Detail','Progress','PrepBanner','PrepBannerText','PrepareButton','ActivityDot','RetryOperation','PrepareNav')) {
  Set-Variable -Scope Script -Name $name -Value $win.FindName($name)
 }
 $iconPath=Join-Path $root 'Assets\GarantStoreMark.ico'
@@ -599,7 +599,7 @@ function Run-Core([hashtable]$req){
  $opSource=if($req.ContainsKey('Source')){[string]$req.Source}else{''}
  $Log.Clear()
  $script:op=[pscustomobject]@{Id=$req.OperationId;Process=$process;Stopped=$false;BundlePosition='';BundleItem='';LogOffset=[long]0;LogDecoder=(New-Object Text.UTF8Encoding($false)).GetDecoder();Action=$req.Action;Out=$outputFile;Result=$resultFile;Preview=$previewFile;Progress=$progressFile;SeenPreview=$false;Query=$opQuery;Source=$opSource;AgreementConsent=[bool]$req.AgreementConsent;Request=@{}+$req}
- $Search.IsEnabled=$false;$Install.IsEnabled=$false;$StorePackage.IsEnabled=$false;$BundleInstall.IsEnabled=$false;$Stop.IsEnabled=$true
+ $Search.IsEnabled=$false;$Install.IsEnabled=$false;$LaunchCheck.IsEnabled=$false;$StorePackage.IsEnabled=$false;$BundleInstall.IsEnabled=$false;$Stop.IsEnabled=$true
  $Status.Text=switch([string]$req.Action){'search'{'Поиск...'}'install'{'Установка...'}'bundle'{'Установка набора...'}'bundlestate'{'Проверка набора...'}'prepare'{'Подготовка системы...'}'doctor'{'Диагностика...'}'repairwinget'{'Восстановление WinGet...'}'diagnostics'{'Сбор диагностики...'}default{'Выполняется...'}}
  if($null -ne $RetryOperation){$RetryOperation.Visibility='Collapsed'};Stop-GSNetworkWatch
  $Detail.Text='Подготовка...';Reset-GSProgressValue;$Progress.IsIndeterminate=$true;Set-GSActivityPulse $true
@@ -973,6 +973,10 @@ $tick.Add_Tick({
     'RepairPartial'{$resultMessage}
     default{$resultMessage}
    }
+   if($o.Action -eq 'launchcheck' -and $resultSuccess){
+    $Status.Text='Диагностика WhatsApp'
+    [void][Windows.MessageBox]::Show($win,$resultMessage,'Диагностика WhatsApp','OK','Information')
+   }
    if($o.Action -in @('bundlestate','bundle')){Complete-GSBundleOperation $o $v}
    if($o.Action -eq 'diagnostics' -and $resultSuccess){Complete-GSDiagnosticsOperation $v}
    $retryOffer=Get-GSRetryRequest $o $v
@@ -1005,7 +1009,7 @@ $tick.Add_Tick({
  }catch{$Status.Text='Ошибка обработки результата';$Detail.Text=$_.Exception.Message}
  $o.Process.Dispose();$script:op=$null;$Progress.IsIndeterminate=$false;Set-GSActivityPulse $false
  $Search.IsEnabled=$true;$Stop.IsEnabled=$false
- $StorePackage.IsEnabled=$true
+ $LaunchCheck.IsEnabled=$true;$StorePackage.IsEnabled=$true
  $Install.IsEnabled=($null -ne $Results.SelectedItem)
  Update-GSBundleSummary
  Remove-Temp
@@ -1115,6 +1119,7 @@ $GoLog.Add_Click({Page 'log'})
 $Results.Add_SelectionChanged({
  $v=$Results.SelectedItem
  $StorePackage.Visibility=if($v -and $v.Source -eq 'msstore' -and $v.Id -eq '9NKSQGP7F2NH'){'Visible'}else{'Collapsed'}
+ $LaunchCheck.Visibility=$StorePackage.Visibility
  $Install.IsEnabled=($null -ne $v -and $null -eq $script:op)
  if($null -eq $v){$Selection.Text='Выберите приложение';$Install.Content='Установить выбранное';return}
  switch([string]$v.Status){
@@ -1127,6 +1132,12 @@ $Results.Add_SelectionChanged({
   'Unknown'{$Selection.Text='Не удалось проверить статус · '+[string]$v.Source;$Install.Content='Повторить проверку'}
   default{$Selection.Text=[string]$v.Name+' · '+[string]$v.Source;$Install.Content='Установить выбранное'}
  }
+})
+$LaunchCheck.Add_Click({
+ if($script:op){return}
+ $choice=[Windows.MessageBox]::Show($win,'Да — проверить зависимости и открыть WhatsApp на срок наблюдения до 60 секунд. Нет — только диагностика регистрации и зависимостей. Приложение не будет закрыто автоматически.','Проверка WhatsApp','YesNoCancel','Question')
+ if($choice -eq 'Cancel'){return}
+ try{Run-Core @{Action='launchcheck';Name='WhatsApp';Id='9NKSQGP7F2NH';Source='msstore';LaunchConsent=($choice -eq 'Yes')}}catch{$Status.Text=$_.Exception.Message}
 })
 $StorePackage.Add_Click({
  $v=$Results.SelectedItem

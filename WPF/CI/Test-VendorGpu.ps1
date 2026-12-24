@@ -1,6 +1,6 @@
 ﻿# Official GPU drivers: NVIDIA lookup tables (nvidia.com lookupValueSearch),
 # AjaxDriverService answer, pci.ids naming for a GPU still on the basic driver,
-# AMD Auto-Detect link. Network is replaced by fixtures in the real formats.
+# AMD device-specific routing. Network is replaced by fixtures in the real formats.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -48,7 +48,25 @@ Assert-Equal 'named gpu skips pci.ids' 'NvidiaGPU' (Resolve-GSNvidiaOfficialDriv
 $offline={param($u,$r) $null}
 if($null -ne (Resolve-GSNvidiaOfficialDriver -Device $named -Fetch $offline -IsNotebook $false)){throw 'offline lookup must fall back'}
 
-$amdHtml='<a href="https://drivers.amd.com/drivers/installer/26.10/whql/amd-software-adrenalin-edition-26.10.2-minimalsetup-261103_web.exe">Download</a>'
-Assert-Equal 'amd link' 'https://drivers.amd.com/drivers/installer/26.10/whql/amd-software-adrenalin-edition-26.10.2-minimalsetup-261103_web.exe' (Find-GSAmdInstallerUrl $amdHtml)
-Assert-Equal 'no amd link' '' (Find-GSAmdInstallerUrl '<html>blocked</html>')
-Write-Host 'Vendor GPU gate passed: NVIDIA lookup tables, pci.ids naming, official download info, AMD Auto-Detect link.'
+. (Join-Path $project 'DriverEngine\UpdateCatalog.ps1')
+$gpu=[pscustomobject]@{hardwareIds=@('PCI\VEN_1002&DEV_98E4&SUBSYS_11223344&REV_01','PCI\VEN_1002&DEV_98E4&SUBSYS_11223344');kind='GPU'}
+Assert-Equal 'AMD basic display' $true (Test-GSAmdDisplay $gpu)
+Assert-Equal 'not HDMI audio' $false (Test-GSAmdDisplay ([pscustomobject]@{hardwareIds=@('PCI\VEN_1002&DEV_AA01');category='MEDIA'}))
+$offer=[pscustomobject]@{driverClass='Display';driverHardwareId=$gpu.hardwareIds[1];instanceId='u1';canSelect=$true}
+Assert-Equal 'exact display' 1 @(Get-MatchedWindowsDriverUpdateIds @($gpu) @($offer)).Count
+$other=$offer.psobject.Copy();$other.instanceId='u2'
+Assert-Equal 'ambiguous' 0 @(Get-MatchedWindowsDriverUpdateIds @($gpu) @($offer,$other)).Count
+foreach($id in @('PCI\VEN_1002&DEV_98E4','PCI\VEN_1002&DEV_98E4&SUBSYS_00001111','PCI\VEN_1002&DEV_98E4&SUBSYS_11223344&REV_02')){
+ $offer.driverHardwareId=$id
+ Assert-Equal 'unsupported AMD device' 0 @(Get-MatchedWindowsDriverUpdateIds @($gpu) @($offer)).Count
+}
+$offer.driverHardwareId=$gpu.hardwareIds[1];$offer.driverClass='Extension'
+Assert-Equal 'not display' 0 @(Get-MatchedWindowsDriverUpdateIds @($gpu) @($offer)).Count
+Write-Host 'Vendor GPU gate passed: NVIDIA lookup and AMD Display hardware routing.'
+
+. (Join-Path $project 'GarantStore.SystemSummary.ps1')
+$conflict=[pscustomobject]@{CpuName='Intel Example';CpuVendor='AuthenticAMD';MemoryModules=@([pscustomobject]@{Capacity=16GB});VisibleKiB=7800000}
+$warning=Get-GSInventoryWarning $conflict
+if($warning -notmatch 'CPUID' -or $warning -notmatch 'SPD'){throw 'Inventory conflict ignored'}
+$conflict.CpuVendor='GenuineIntel';$conflict.VisibleKiB=16000000
+if(Get-GSInventoryWarning $conflict){throw 'False inventory alarm'}

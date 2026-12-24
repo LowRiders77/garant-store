@@ -26,7 +26,10 @@ function Save-JsonFile([string]$path, $value) {
   $json = ConvertTo-Json -InputObject $value -Depth 9 -Compress
   $tmp = $path + '.' + $PID + '.tmp'
   [System.IO.File]::WriteAllText($tmp,$json,[System.Text.UTF8Encoding]::new($false))
-  Move-Item -LiteralPath $tmp -Destination $path -Force
+  try{
+    if([IO.File]::Exists($path)){[IO.File]::Replace($tmp,$path,[NullString]::Value)}
+    else{[IO.File]::Move($tmp,$path)}
+  } finally {if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
 }
 function Load-JsonFile([string]$path, $fallback) {
   if (!(Test-Path $path)) {return $fallback}
@@ -92,7 +95,7 @@ function Merge-GSLegacyDeviceHistory($Profile) {
   return $merged
 }
 function Save-GSDeviceSession($Profile,[int]$ProblemCount,[int]$InventoryCount,[int]$UpdateCount,[int]$LibraryCount) {
-  $record=[pscustomobject]@{capturedUtc=$Profile.capturedUtc;localId=$Profile.localId;windows=$Profile.windows;build=$Profile.build;problemCount=$ProblemCount;installedDriverCount=$InventoryCount;confirmedUpdateCount=$UpdateCount;libraryCount=$LibraryCount;rebootRequired=$false}
+  $record=[pscustomobject]@{capturedUtc=$Profile.capturedUtc;localId=$Profile.localId;windows=$Profile.windows;build=$Profile.build;problemCount=$ProblemCount;installedDriverCount=$InventoryCount;confirmedUpdateCount=$UpdateCount;libraryCount=$LibraryCount;operationId=[string]$env:GS_SESSION_ID;rebootRequired=$(if($env:GS_SESSION_REBOOT -eq '1'){$true}elseif($env:GS_SESSION_REBOOT -eq '0'){$false}else{$null})}
   $deviceRoot=Join-Path (Join-Path $script:DataRoot 'Devices') ([string]$Profile.localId)
   if(!(Test-Path -LiteralPath $deviceRoot)){New-Item -ItemType Directory -Path $deviceRoot -Force|Out-Null}
   try{Merge-GSLegacyDeviceHistory -Profile $Profile}catch{}
@@ -130,7 +133,8 @@ function Get-TargetDevices {
     $key = if ($ids.Count) { [string]$ids[0] } elseif($compatible.Count){[string]$compatible[0]} else { [string]$d.PNPDeviceID }
     $kind = if ($isGpu) {'GPU'} elseif ($code -eq 28) {'Missing'} else {'Issue'}
     $description = if ([string]::IsNullOrWhiteSpace($d.Name)) {'Неизвестное устройство'} else {[string]$d.Name}
-    $items.Add([pscustomobject]@{instanceId=[string]$d.PNPDeviceID;name=$description; kind=$kind; code=$code; reason=$(if($code -eq 28){'Драйвер не установлен'}elseif($code -eq 10){'Windows не удалось запустить устройство (код 10)'}elseif($code -eq 43){'Windows остановила устройство после сообщения об ошибке (код 43)'}elseif($isGpu){'Используется базовый видеодрайвер'}else{'Код состояния устройства: '+$code}); hardwareIds=@($ids);compatibleIds=@($compatible); hwid=$key; category=[string]$d.PNPClass; vendor=$(if($key -match 'VEN_([0-9A-Fa-f]{4})'){$Matches[1].ToUpper()}else{''})})
+    $amd=Test-GSAmdDisplay ([pscustomobject]@{hardwareIds=$ids;compatibleIds=$compatible;category=[string]$d.PNPClass;kind=$kind})
+    $items.Add([pscustomobject]@{instanceId=[string]$d.PNPDeviceID;name=$description; kind=$kind; code=$code; reason=$(if($amd){'AMD • код '+$code+' • Windows Update по ID видеокарты или подписанный OEM-драйвер из папки. Универсальный Adrenalin не применяется.'}elseif($code -eq 28){'Драйвер не установлен'}elseif($code -eq 10){'Windows не удалось запустить устройство (код 10)'}elseif($code -eq 43){'Windows остановила устройство после сообщения об ошибке (код 43)'}elseif($isGpu){'Используется базовый видеодрайвер'}else{'Код состояния устройства: '+$code}); hardwareIds=@($ids);compatibleIds=@($compatible); hwid=$key; category=[string]$d.PNPClass; vendor=$(if($key -match 'VEN_([0-9A-Fa-f]{4})'){$Matches[1].ToUpper()}else{''})})
   }
   return @($items.ToArray() | Sort-Object @{Expression={if($_.kind -eq 'GPU'){0}else{1}}},name)
 }

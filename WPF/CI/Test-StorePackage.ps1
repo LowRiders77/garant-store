@@ -118,3 +118,12 @@ try {
  }
  Write-Host 'PASS: signed-package route fixtures, package identity, architecture, dependency selection, version check, consented Store fallback, policy and cleanup.'
 } finally {$env:PROCESSOR_ARCHITECTURE=$script:archBefore}
+
+$need=[pscustomobject]@{Name='Example.Runtime.2';Publisher='CN=Test';MinVersion='2.1.0.0'}
+$fw=[pscustomobject]@{Name=$need.Name;IsFramework=$true;Publisher=$need.Publisher;Status='Ok';Version='2.2.0.0';Architecture='x64'}
+if(!(Test-GSFrameworkMatch $need $fw 'x64')){throw 'Compatible runtime rejected'}
+if(Test-GSFrameworkMatch $need $fw 'x86'){throw 'Wrong architecture'}
+$fw.Version='2.0.0.0'
+if(Test-GSFrameworkMatch $need $fw 'x64'){throw 'Outdated framework accepted'}
+$fw.Version='2.2.0.0';$fw.Publisher='CN=Other'
+if(Test-GSFrameworkMatch $need $fw 'x64'){throw 'Wrong framework publisher'}

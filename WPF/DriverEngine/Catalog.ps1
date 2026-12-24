@@ -135,14 +135,15 @@ function Get-Packages($devices,[switch]$KnownOnly) {
         Log ('Официальный пакет платы: '+$oem.label);continue
       }
     }
-    # NVIDIA / AMD: только официальный пакет производителя (с фирменной панелью).
-    if ($d.kind -eq 'GPU' -and -not $KnownOnly -and @($keys | Where-Object {$_ -match '^PCI\\VEN_(10DE|1002)&DEV_'}).Count) {
+    if(Test-GSAmdDisplay $d){
+      Log ('AMD Display: '+$d.name+' — нужен подписанный OEM INF или адресное предложение Windows Update. Универсальный Adrenalin не запускается.')
+      continue
+    }
+    if ($d.kind -eq 'GPU' -and -not $KnownOnly -and @($keys | Where-Object {$_ -match '^PCI\\VEN_10DE&DEV_'}).Count) {
       $fetch = { param($u,$r) Get-GSWebText $u $r }
       $vendorPkg = $null
-      try {
-        if (@($keys | Where-Object {$_ -match '^PCI\\VEN_10DE&DEV_'}).Count) { $vendorPkg = Resolve-GSNvidiaOfficialDriver -Device $d -Fetch $fetch -IsNotebook (Test-GSNotebook) }
-        else { $vendorPkg = Resolve-GSAmdOfficialDriver -Device $d -Fetch $fetch }
-      } catch { Log ('Официальный видеодрайвер не определён: ' + $_.Exception.Message) }
+      try { $vendorPkg = Resolve-GSNvidiaOfficialDriver -Device $d -Fetch $fetch -IsNotebook (Test-GSNotebook) }
+      catch { Log ('Официальный видеодрайвер не определён: ' + $_.Exception.Message) }
       if ($null -ne $vendorPkg) {
         if (!(@($res | Where-Object {$_.url -eq $vendorPkg.url}).Count)) { $res.Add($vendorPkg) }
         continue

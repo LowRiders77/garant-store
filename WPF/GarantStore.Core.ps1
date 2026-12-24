@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $base = Split-Path -Parent $MyInvocation.MyCommand.Path
-$version = '0.11.0.5'
+$version = '0.11.0.6'
 
 $buildInfo = [ordered]@{ Schema=1; AppVersion=$version; ProductVersion='unknown'; SourceCommit='unavailable'; BuildId='unavailable'; BuildAttempt=''; BuiltUtc=''; Components=@{} }
 $buildInfoPath = Join-Path $base 'BuildInfo.json'
@@ -96,6 +96,13 @@ $resultSource = ''
 
 try {
     switch ([string]$request.Action) {
+        'launchcheck' {
+            if ($request.Id -ne '9NKSQGP7F2NH' -or $request.Source -ne 'msstore' -or $request.LaunchConsent -isnot [bool]) { throw 'Invalid launch request.' }
+            $report = Get-GSWhatsAppLaunchReport -Launch $request.LaunchConsent
+            $path = Join-Path (Get-GSContext).Logs ('launch-'+[guid]::NewGuid().ToString('N')+'.json')
+            $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8
+            $finalResult = New-GSResult -Success $true -Status $report.Status -Message $report.Message -Data $report
+        }
         'storepackage' {
             $resultPackageId = [string]$request.Id
             $resultSource = [string]$request.Source

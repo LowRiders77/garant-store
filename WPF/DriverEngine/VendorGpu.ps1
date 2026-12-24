@@ -8,8 +8,7 @@
 #   ссылка на актуальный DCH-драйвер — из AjaxDriverService (тот же сервис, что
 #   у nvidia.com). Файл качается только с *.nvidia.com и проверяется подписью
 #   NVIDIA Corporation. Установка: -s -noreboot -noeula.
-# AMD: официальный установщик Auto-Detect («minimalsetup») с amd.com; он сам
-#   определяет видеокарту. Установщик AMD интерактивный — запускается окно AMD.
+# AMD: только предложение Windows Update для устройства или подписанный OEM INF.
 # Все функции разбора — чистые (без сети), сеть передаётся через $Fetch.
 
 $script:GSNotebookChassis = @(8,9,10,11,12,14,18,21,30,31,32)
@@ -98,12 +97,16 @@ function Get-GSNvidiaDownloadInfo {
   return [pscustomobject]@{ Url = $url; Version = [string]$info.Version; Name = [System.Net.WebUtility]::UrlDecode([string]$info.Name) }
 }
 
-function Find-GSAmdInstallerUrl {
-  param([AllowEmptyString()][string]$Html)
-  if ([string]::IsNullOrWhiteSpace($Html)) { return '' }
-  $m = [regex]::Match($Html, 'https://drivers\.amd\.com/drivers/installer/[^"''\s<>]+?minimalsetup[^"''\s<>]*?\.exe', 'IgnoreCase')
-  if ($m.Success) { return $m.Value }
-  return ''
+# A PCI vendor alone never establishes Adrenalin compatibility. Include
+# unclassified display controllers, but not the GPU's HDMI audio controller.
+function Test-GSAmdDisplay($Device){
+ if(!$Device -or !$Device.PSObject.Properties["hardwareIds"]){return $false}
+ $ids=@($Device.hardwareIds)
+ if(!($ids -match '^PCI\\VEN_1002&DEV_[0-9A-F]{4}(&|$)')){return $false}
+ if($Device.PSObject.Properties['kind'] -and $Device.kind -eq 'GPU'){return $true}
+ if($Device.PSObject.Properties['category'] -and $Device.category -eq 'Display'){return $true}
+ if($Device.PSObject.Properties['compatibleIds']){$ids+=@($Device.compatibleIds)}
+ return [bool]($ids -match '(?:&|\\)CC_03')
 }
 
 function Test-GSNotebook {
@@ -141,16 +144,6 @@ function Resolve-GSNvidiaOfficialDriver {
   if ($null -eq $info) { Log ('NVIDIA: сервис драйверов не вернул ссылку для «' + $name + '»'); return $null }
   Log ('NVIDIA: ' + $name + ' → официальный драйвер ' + $info.Version)
   return [pscustomobject]@{ url = $info.Url; kind = 'NvidiaGPU'; label = ('NVIDIA ' + $name + ' — драйвер ' + $info.Version); version = $info.Version; sha512 = ''; expectedBytes = 0; referer = 'https://www.nvidia.com/'; ids = @($ids | Where-Object { $_ -match '^PCI\\VEN_10DE&DEV_' }) }
-}
-
-function Resolve-GSAmdOfficialDriver {
-  param([Parameter(Mandatory=$true)]$Device, [Parameter(Mandatory=$true)][scriptblock]$Fetch)
-  $ids = @(Get-NormalIds $Device)
-  $html = & $Fetch 'https://www.amd.com/en/support/download/drivers.html' 'https://www.amd.com/'
-  $url = Find-GSAmdInstallerUrl $html
-  if (-not $url) { Log 'AMD: ссылка на официальный установщик не найдена на amd.com'; return $null }
-  Log ('AMD: официальный установщик Auto-Detect: ' + $url)
-  return [pscustomobject]@{ url = $url; kind = 'AmdGPU'; label = 'AMD Software: Adrenalin Edition (Auto-Detect)'; version = ''; sha512 = ''; expectedBytes = 0; referer = 'https://www.amd.com/'; ids = @($ids | Where-Object { $_ -match '^PCI\\VEN_1002&DEV_' }) }
 }
 
 function Get-GSVendorPanelState {

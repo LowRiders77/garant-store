@@ -338,7 +338,7 @@ function Invoke-GSDriverAction([string]$Action){
     $apiAction='selected-install'
    }else{$apiAction='selected-download'}
   }elseif($Action -eq 'restore-point'){
-   $answer=[Windows.MessageBox]::Show('Будет создана точка восстановления перед работой с драйверами. Если защита системного диска выключена, Garant Store включит её. Windows ограничивает создание точек одной за 24 часа. Продолжить?','Точка восстановления',[Windows.MessageBoxButton]::YesNo,[Windows.MessageBoxImage]::Warning)
+   $answer=[Windows.MessageBox]::Show('Будет создана точка восстановления перед работой с драйверами. Защита системного диска должна быть включена заранее. Windows может ограничивать частоту создания точек. Продолжить?','Точка восстановления',[Windows.MessageBoxButton]::YesNo,[Windows.MessageBoxImage]::Warning)
    if($answer -ne [Windows.MessageBoxResult]::Yes){return}
   }elseif($Action -eq 'windows-update-repair'){
    $apiAction='windows-update-repair'

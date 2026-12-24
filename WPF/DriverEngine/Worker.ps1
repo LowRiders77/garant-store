@@ -303,14 +303,18 @@ function Install-MatchingInf([string]$folder,$targets,[string]$PackageName='',[s
     $errorContent=Get-Content $err -Raw -ErrorAction SilentlyContinue
     if ($content) {Log (($content -split '\r?\n' | Where-Object {$_ -match 'installed on device|Установлен.*устройств|Driver package added|успешно|reboot|перезагруз'} | Select-Object -First 8) -join ' | ')}
     if($errorContent){Log ('PnPUtil stderr: '+(($errorContent -replace '\s+',' ').Trim()))}
-    if ($code -eq 3010) {$script:Task.needReboot=$true}
-    if ($code -notin @(0,3010)) {$script:Task.errors++;Log "PnPUtil завершился с кодом $code"}
-    foreach($target in (ConvertTo-GSStableArray $plan[$inf])){Write-GSDeviceDecision -Device $target -Decision $(if($code -in @(0,3010)){'PnPUtilCompleted'}else{'PnPUtilFailed'}) -Reason $(if($code -in @(0,3010)){'PnPUtil принял пакет; окончательный результат проверяется повторным сканированием'}else{'PnPUtil вернул ошибку; см. отдельные stdout/stderr в диагностике'}) -Source $PackageSource -PackageUrl $PackageUrl -Inf $inf -PnPUtilExit $code -RebootRequired ($code -eq 3010)}
+    if ($code -in @(3010,1641)) {$script:Task.needReboot=$true}
+    if ($code -notin @(0,3010,1641)) {$script:Task.errors++;Log "PnPUtil завершился с кодом $code"}
+    foreach($target in (ConvertTo-GSStableArray $plan[$inf])){Write-GSDeviceDecision -Device $target -Decision $(if($code -in @(0,3010,1641)){'PnPUtilCompleted'}else{'PnPUtilFailed'}) -Reason $(if($code -in @(0,3010,1641)){'PnPUtil принял пакет; окончательный результат проверяется повторным сканированием'}else{'PnPUtil вернул ошибку; см. отдельные stdout/stderr в диагностике'}) -Source $PackageSource -PackageUrl $PackageUrl -Inf $inf -PnPUtilExit $code -RebootRequired ($code -eq 3010)}
   }
   $newTargets=@(Get-CurrentTargets)
-  $stillIds=@($newTargets|ForEach-Object{[string]$_.instanceId})
+  $bindingRows=@($newTargets)+@(Get-InstalledDriverInventory)
   foreach($t in $planned){
-    $remaining=$stillIds -contains [string]$t.instanceId
+    $binding=Get-GSBindingState $t.instanceId $bindingRows
+    $remaining=$binding -ne 'Bound'
+    $active=$bindingRows|Where-Object{$_.instanceId -eq $t.instanceId -and $_.kind -eq 'Inventory'}|Select-Object -First 1
+    if($active){Log ('Привязка '+$t.instanceId+' '+$active.infName+' '+$active.driverProvider+' '+$active.currentDriverVersion+' signed='+$active.isSigned)}
+    if($binding -in @('Absent','Unconfirmed')){Write-GSDeviceDecision -Device $t -Decision 'Unconfirmed' -Reason $binding -FinalState $binding;continue}
     $script:GSDeviceOutcome[[string]$t.instanceId]=if($remaining){'Failed'}else{'Installed'}
     Write-GSDeviceDecision -Device $t -Decision 'Verified' -Reason $(if($remaining){'После повторного сканирования устройство всё ещё требует драйвер'}elseif($script:Task.needReboot){'Устройство больше не имеет исходной ошибки; для части операции запрошена перезагрузка'}else{'Устройство больше не имеет исходной ошибки'}) -Source $PackageSource -PackageUrl $PackageUrl -FinalState $(if($remaining){'StillProblem'}elseif($script:Task.needReboot){'InstalledRebootRequired'}else{'InstalledVerified'}) -RebootRequired $script:Task.needReboot
   }
@@ -419,12 +423,6 @@ function Run-Install($packages,$install,$original) {
       $installed=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object {[string]$_.PNPDeviceID -match '^PCI\\VEN_10DE'} | ForEach-Object {[string]$_.DriverVersion})
       Log ('Версия драйвера NVIDIA в системе: '+($installed -join ', ')+'; ожидалась '+$pkg.version)
       Install-GSVendorPanel '10DE'
-      continue
-    }
-    if ($pkg.kind -eq 'AmdGPU') {
-      Write-Status 'Установка' 'Запущен официальный установщик AMD — продолжите в его окне'
-      Log 'Запуск официального установщика AMD Software (Auto-Detect). Установщик AMD интерактивный: выбор и установка — в его окне.'
-      try {Start-Process -FilePath $path | Out-Null} catch {Log ('Установщик AMD не запустился: '+$_.Exception.Message);$script:Task.errors++}
       continue
     }
     if ($pkg.kind -eq 'IntelGPU') {
@@ -562,6 +560,10 @@ try {
     }
     $script:actionTargetIds=@($selected|ForEach-Object{[string]$_.instanceId})
     $packages=@(Get-Packages $selected)
+    $amdTargets=@($selected|Where-Object{Test-GSAmdDisplay $_})
+    foreach($d in $amdTargets){
+      Write-GSDeviceDecision -Device $d -Decision 'OEMOrWindowsUpdate' -Reason 'Общий установщик AMD не подтверждает совместимость с конкретной видеокартой.' -Source 'AMD'
+    }
     Log "Найдено подходящих источников: $($packages.Count)"
     $coveredIds=New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach($pkg in $packages){foreach($id in @($pkg.ids)){foreach($device in $selected){if(@(Get-NormalIds $device) -contains [string]$id){[void]$coveredIds.Add([string]$device.instanceId)}}}}
@@ -600,6 +602,10 @@ try {
   if ($script:Task.errors -gt 0) {
     if($script:actionTargetIds.Count){Write-Status 'Завершено с ошибками' ("Ошибок загрузки/установки: $($script:Task.errors); скачано пакетов: $($script:Task.downloaded); не найден проверенный источник для устройств: $noPackageCount; из выбранных устройств требуют внимания: $($remainingTargets.Count). Смотрите журнал загрузки, распаковки и PnPUtil.")}
     else{Write-Status 'Завершено с ошибками' 'Некоторые пакеты не загружены или не установлены — см. журнал'}
+  }
+  elseif($Action -in @('auto','download','gpu') -and $amdTargets.Count -and $noPackageCount -eq $amdTargets.Count){
+    $script:Task.deferredAmd=@($amdTargets|ForEach-Object{$_.instanceId})
+    Write-Status 'Поиск совместимого AMD' 'AMD: нужен драйвер Windows Update для конкретного устройства или подписанный OEM INF из папки.'
   }
   elseif($noPackageCount -gt 0 -or @($remainingTargets|Where-Object{$script:GSDeviceOutcome.ContainsKey([string]$_.instanceId)}).Count){
     $wuMode='';try{$wuMode=[string](Get-CimInstance Win32_Service -Filter "Name='wuauserv'" -ErrorAction Stop).StartMode}catch{}

@@ -37,11 +37,13 @@ try{
   Write-RestoreStatus 'Готово' $message
   return
  }
- Write-RestoreStatus 'Подготовка' ('Проверяем/включаем защиту системного тома '+$volume)
- $enable=$restoreClass.Enable($volume)
- if([int]$enable.ReturnValue -ne 0){throw ('Windows не включила защиту системы. Код WMI: '+[int]$enable.ReturnValue)}
- Write-RestoreLog ('Вызов Enable для защиты '+$volume+' завершился кодом '+[int]$enable.ReturnValue+'.')
- $description='Garant Store — перед установкой драйверов '+(Get-Date -Format 'yyyy-MM-dd HH:mm')
+ $disk=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$drive'" -ErrorAction Stop
+ if($null -ne $disk.FreeSpace){
+  Write-RestoreLog ('Свободно байт: '+$disk.FreeSpace)
+  if($disk.FreeSpace -eq 0){throw 'На системном диске нет свободного места.'}
+ }
+ $previousIds=@($before|ForEach-Object{$_.SequenceNumber})
+ $description='Garant Store — перед установкой драйверов '+[guid]::NewGuid().ToString('N')
  Write-RestoreStatus 'Создание точки' 'Windows создаёт точку восстановления. Это может занять несколько минут.'
  $startedAt=Get-Date
  $created=$restoreClass.CreateRestorePoint($description,10,100)
@@ -51,7 +53,7 @@ try{
   $after=@(Get-WmiObject -Namespace 'root\default' -Class 'SystemRestore' -ErrorAction Stop)
   $newPoint=@($after|Where-Object{
    $createdAt=Convert-GSRestorePointTime $_
-   $createdAt -and [string]$_.Description -eq $description -and $createdAt -ge $startedAt.AddMinutes(-1)
+   ($previousIds -notcontains $_.SequenceNumber) -and $createdAt -and [string]$_.Description -eq $description -and $createdAt -ge $startedAt.AddMinutes(-1)
   })
   if($newPoint.Count -gt 0){break}
   if($verifyAttempt -lt 3){Start-Sleep -Seconds 1}

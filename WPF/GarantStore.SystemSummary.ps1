@@ -480,6 +480,25 @@ function Invoke-GSSummaryPart([scriptblock]$Block){
  try{$value=& $Block;if($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value)){return 'Не определено'};return $value}catch{return 'Не определено'}
 }
 
+function Get-GSInventoryWarning($Raw){
+ $warnings=@()
+ if($Raw.PSObject.Properties['CpuVendor']){
+  if(($Raw.CpuVendor -eq 'AuthenticAMD' -and $Raw.CpuName -match 'Intel|\bN5095\b') -or
+     ($Raw.CpuVendor -eq 'GenuineIntel' -and $Raw.CpuName -match 'AMD|Ryzen')){
+   $warnings+='Название процессора расходится с идентификатором производителя. Проверьте CPUID.'
+  }
+ }
+ if($Raw.PSObject.Properties['VisibleKiB'] -and $Raw.VisibleKiB -gt 0){
+  $bytes=0.0
+  foreach($module in @($Raw.MemoryModules)){if($module){$bytes+=[double]$module.Capacity}}
+  $visible=1024.0*$Raw.VisibleKiB
+  if($bytes -gt 0 -and $visible -lt 0.75*$bytes){
+   $warnings+=('Windows видит {0:N2} ГБ из {1:N2} ГБ по SMBIOS. Проверьте аппаратный резерв, BCD и SPD.' -f ($visible/1GB),($bytes/1GB))
+  }
+ }
+ return ($warnings -join ' ')
+}
+
 function New-GSSystemSummary($Raw){
  # Builds the ordered first-page summary from Get-GSSummaryRaw output.
  $batteries=if($Raw.PSObject.Properties['Batteries'] -and @($Raw.Batteries).Count){@($Raw.Batteries)}else{@($Raw.Battery)}
@@ -492,6 +511,7 @@ function New-GSSystemSummary($Raw){
   Graphics=Invoke-GSSummaryPart {Format-GSGpuList @($Raw.Gpus)}
   Motherboard=Invoke-GSSummaryPart {if($Raw.PSObject.Properties['BoardProduct']){Format-GSBoardName ([string]$Raw.BoardManufacturer) ([string]$Raw.BoardProduct)}else{''}}
   Memory=Invoke-GSSummaryPart {Format-GSMemory @($Raw.MemoryModules)}
+  InventoryWarning=Invoke-GSSummaryPart {Get-GSInventoryWarning $Raw}
   Storage=Invoke-GSSummaryPart {Format-GSStorage @($Raw.Disks)}
   Display=Invoke-GSSummaryPart {Format-GSDisplay @($Raw.Panels)}
   Battery=Invoke-GSSummaryPart {Format-GSBattery $batteries}
@@ -635,6 +655,8 @@ function Get-GSSummaryRaw {
   Board=[string]$(if($board){(@($board.Manufacturer,$board.Product)|Where-Object{$_ -and -not (Test-GSPlaceholderText ([string]$_))}) -join ' '}else{''})
   ComputerName=[Environment]::MachineName
   PcSystemType=[int]$(if($computer){$computer.PCSystemType}else{0})
+  CpuVendor=$env:PROCESSOR_IDENTIFIER -replace '^.*,\s*',''
+  VisibleKiB=$(try{[double](Get-GSCimSafe Win32_OperatingSystem).TotalVisibleMemorySize}catch{0})
   CpuName=$cpuName;Cores=[int]$(if($cpu){$cpu.NumberOfCores}else{0});Threads=[int]$(if($cpu){$cpu.NumberOfLogicalProcessors}else{0})
   Gpus=@($gpus.ToArray());MemoryModules=$memoryModules;Disks=$disks;Panels=@($panels.ToArray());Battery=$battery;Batteries=@($batteries.ToArray())
  }

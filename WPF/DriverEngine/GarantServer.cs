@@ -256,7 +256,7 @@ namespace GarantPO {
      try{
       string operations=Path.Combine(logs,"Operations");
       if(Directory.Exists(operations))foreach(string file in Directory.GetFiles(operations,"*.log").OrderByDescending(File.GetLastWriteTimeUtc).Take(30))AddToZip(z,file,"Operations/"+Path.GetFileName(file));
-      foreach(string pattern in new[]{"selected-*.stdout.txt","selected-*.stderr.txt"})foreach(string file in Directory.GetFiles(logs,pattern).OrderByDescending(File.GetLastWriteTimeUtc).Take(20))AddToZip(z,file,"ChildProcesses/"+Path.GetFileName(file));
+      foreach(string pattern in new[]{"selected-*.stdout.txt","selected-*.stderr.txt"})foreach(string file in Directory.GetFiles(logs,pattern).Concat(Directory.GetFiles(state,pattern)).OrderByDescending(File.GetLastWriteTimeUtc).Take(20))AddToZip(z,file,"ChildProcesses/"+Path.GetFileName(file));
       foreach(string pattern in new[]{"pnputil-*.out.txt","pnputil-*.err.txt"})foreach(string file in Directory.GetFiles(state,pattern).OrderByDescending(File.GetLastWriteTimeUtc).Take(40))AddToZip(z,file,"PnPUtil/"+Path.GetFileName(file));
      }catch(Exception e){Log("ZIP_EXTRA_SKIP "+e.Message);}
      AddToZip(z,Path.Combine(root,"Core.ps1"),"Engine/Core.ps1");
@@ -277,7 +277,7 @@ namespace GarantPO {
      byte[] pathBytes=Encoding.UTF8.GetBytes(paths);
      var pathEntry=z.CreateEntry("Garant-PO-Paths.txt",CompressionLevel.Optimal);
      using(var pathStream=pathEntry.Open())pathStream.Write(pathBytes,0,pathBytes.Length);
-     string[] stateFiles={"status.json","devices.json","selection.json","source-health.json","curl_diagnostics.log","curl_stderr.txt","curl_headers.txt","system-profile.json","device-session.json","device-history.json"};
+     string[] stateFiles={"status.json","devices.json","selection.json","source-health.json","curl_diagnostics.log","curl_stderr.txt","system-profile.json","device-session.json","device-history.json"};
      foreach(string name in stateFiles)AddToZip(z,Path.Combine(state,name),"State/"+name);
     }
     return m.ToArray();

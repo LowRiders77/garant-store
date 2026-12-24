@@ -28,11 +28,12 @@ function Get-GSWuaComparableHardwareIds($Values) {
 }
 
 function Get-GSWuaInstallOutcome([int]$ResultCode,[int]$HResult){
- # 2/3 = succeeded (with errors). 0x80070103 means Windows kept an equal or
+ # Result 3 requires verification. 0x80070103 means Windows kept an equal or
  # better driver that is already installed: nothing to do, not a failure.
- if($ResultCode -in @(2,3)){return 'Installed'}
+ if($ResultCode -eq 2 -and $HResult -eq 0){return 'Installed'}
  if($HResult -eq -2147024637){return 'NotNeeded'}
  if($HResult -eq -2145124330){return 'PendingRebootOrBusy'}
+ if($ResultCode -eq 3){return 'NeedsVerification'}
  return 'Failed'
 }
 function Format-GSHResult([int]$HResult){return ('0x{0:X8}' -f $HResult)}
@@ -80,10 +81,21 @@ function Get-MatchedWindowsDriverUpdateIds($Devices,$Updates) {
   if($hwidProperty){$deviceIds+=@($hwidProperty.Value)}
   $hardware=Get-GSWuaComparableHardwareIds $deviceIds
   if($hardware.Count -eq 0){continue}
+  $amdDisplay=($deviceIds -match '^PCI\\VEN_1002&DEV_' -and (Test-GSAmdDisplay $device))
+  $amdHits=@()
   foreach($update in @($Updates)){
+   if($update.PSObject.Properties['canSelect'] -and !$update.canSelect){continue}
    $updateHardwareProperty=$update.PSObject.Properties['driverHardwareId']
    $candidateId=if($updateHardwareProperty){[string]$updateHardwareProperty.Value}else{''}
    if(-not $candidateId){continue}
+   # Never reduce a candidate's own SUBSYS or REV to a generic PCI ID.
+   if($candidateId -match '^PCI\\.*&(SUBSYS|REV)_' -and $hardware -notcontains $candidateId){continue}
+   if($amdDisplay){
+    if(!$update.PSObject.Properties['driverClass'] -or $update.driverClass -notin @('Display','Display adapters')){continue}
+    if($candidateId -notmatch '^PCI\\VEN_1002&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}(&REV_[0-9A-F]{2})?$'){continue}
+    if($deviceIds -contains $candidateId){$amdHits+=@([string]$update.instanceId)}
+    continue
+   }
    $updateHardware=Get-GSWuaComparableHardwareIds @($candidateId)
    $isMatched=$false
    foreach($id in $updateHardware){if($hardware.Contains($id)){$isMatched=$true;break}}
@@ -91,6 +103,8 @@ function Get-MatchedWindowsDriverUpdateIds($Devices,$Updates) {
    $instanceId=if($instanceProperty){[string]$instanceProperty.Value}else{''}
    if($isMatched -and $instanceId -and -not $matched.Contains($instanceId)){$matched.Add($instanceId)}
   }
+  $distinct=@($amdHits|Sort-Object -Unique)
+  if($distinct.Count -eq 1 -and !$matched.Contains($distinct[0])){$matched.Add($distinct[0])}
  }
  return @($matched.ToArray())
 }

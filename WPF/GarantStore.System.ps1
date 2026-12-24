@@ -20,7 +20,7 @@ function Get-GSSystemSummaryRows($Profile){
  $power=& $part 'Power' $(if($isLaptop){& $part 'Battery'}else{'Не определяется программно · модель и мощность — на наклейке блока питания'})
  return [pscustomobject][ordered]@{
   'Тип и модель'=([string]$summary.Kind+' '+[string]$summary.Model)
-  'Процессор (CPU)'=(& $part 'Processor')
+  'Процессор (CPU)'=(@((& $part 'Processor'),(& $part 'InventoryWarning' ''))|Where-Object{$_}) -join ' · '
   'Видеокарта (GPU)'=(& $part 'Graphics')
   'Материнская плата'=(& $part 'Motherboard' $boardFallback)
   'Оперативная память (RAM)'=(& $part 'Memory')

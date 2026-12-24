@@ -168,3 +168,68 @@ function Invoke-GSWhatsAppPackage {
         Remove-Item -LiteralPath $folder -Force -Recurse -ErrorAction SilentlyContinue
     }
 }
+
+function Test-GSFrameworkMatch($Dependency,$Framework,[string]$Architecture){
+    return ($Framework.Name -eq $Dependency.Name -and $Framework.IsFramework -and
+        $Framework.Status -eq 'Ok' -and [version]$Framework.Version -ge [version]$Dependency.MinVersion -and
+        (!$Dependency.Publisher -or $Framework.Publisher -eq $Dependency.Publisher) -and
+        $Framework.Architecture -in @('Neutral',$Architecture))
+}
+
+function Get-GSWhatsAppLaunchReport([bool]$Launch){
+    $app=Get-GSWhatsAppRegistration
+    $r=[ordered]@{TimeUtc=[datetime]::UtcNow.ToString('o');Status='NotRegistered';Message='Регистрация WhatsApp не найдена у текущего пользователя.';Dependencies=@();Processes=@()}
+    if(!$app){return [pscustomobject]$r}
+    $r.Version=[string]$app.Version
+    $xml=Get-AppxPackageManifest -Package $app.PackageFullName -ErrorAction Stop
+    $missing=@()
+    foreach($node in $xml.SelectNodes("/*[local-name()='Package']/*[local-name()='Dependencies']/*[local-name()='PackageDependency']")){
+        $dep=[pscustomobject]@{Name=$node.GetAttribute('Name');Publisher=$node.GetAttribute('Publisher');MinVersion=$node.GetAttribute('MinVersion')}
+        if(!$dep.MinVersion){$dep.MinVersion='0.0.0.0'}
+        $matchesFound=@(Get-AppxPackage -Name $dep.Name -PackageTypeFilter Framework -ErrorAction Stop | Where-Object{Test-GSFrameworkMatch $dep $_ ([string]$app.Architecture)})
+        $r.Dependencies+=@([pscustomobject]@{Name=$dep.Name;Minimum=$dep.MinVersion;Versions=@($matchesFound|ForEach-Object{[string]$_.Version})})
+        if(!$matchesFound.Count){$missing+=$dep.Name}
+    }
+    $r.Status='LaunchNotChecked'
+    $r.Message='Регистрация обнаружена. Запуск не проверялся.'
+    if($missing.Count){
+        $r.Status='DependencyUnconfirmed'
+        $r.Message='Не подтверждены зависимости манифеста: '+($missing -join ', ')
+    }elseif($Launch){
+        $entry=$xml.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application' and @Id='App']")
+        if(!$entry -or !$app.InstallLocation){throw 'Не определена точка запуска WhatsApp.'}
+        $prefix=$app.InstallLocation.TrimEnd('\')+'\'
+        $r.Status='LaunchNotVerified'
+        $r.Message='Отзывчивое окно за 60 секунд не обнаружено. Зависание не доказано.'
+        $seen=@{}
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        do{
+            foreach($p in @(Get-Process -Name 'WhatsApp*' -ErrorAction SilentlyContinue)){
+                try{
+                    if(!$p.Path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){continue}
+                    if(!$seen.ContainsKey($p.Id)){
+                        $null=$p.Handle
+                        $seen[$p.Id]=$p
+                    }
+                    if($p.MainWindowHandle -ne 0 -and $p.Responding){
+                        $r.Status='WindowObserved'
+                        $r.Message='Обнаружено отзывчивое окно WhatsApp. Проверьте содержимое окна и работу приложения.'
+                    }
+                }catch{continue}
+            }
+            if($r.Status -eq 'WindowObserved'){break}
+            if(!$r.Contains('ActivationRequested')){
+                Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('shell:AppsFolder\'+$app.PackageFamilyName+'!App') -ErrorAction Stop
+                $r.ActivationRequested=$true
+            }
+            Start-Sleep -Milliseconds 500
+        }while($clock.Elapsed.TotalSeconds -lt 60)
+        foreach($p in $seen.Values){
+            $exitCode=$null
+            try{if($p.HasExited){$exitCode=$p.ExitCode}}catch{}
+            $r.Processes+=@([pscustomobject]@{Pid=$p.Id;ExitCode=$exitCode})
+        }
+        $r.ElapsedMs=$clock.ElapsedMilliseconds
+    }
+    return [pscustomobject]$r
+}
